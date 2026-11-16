@@ -1,37 +1,38 @@
 import React from 'react';
 import { CarCategory } from '../../types/car';
-import { Shield, Zap, Sparkles, Layers } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 
 interface CategoryFilterProps {
   selectedCategory: CarCategory;
   onSelectCategory: (category: CarCategory) => void;
 }
 
-const categories: { name: CarCategory; icon: React.ReactNode }[] = [
-  { name: 'الكل', icon: <Layers className="w-4 h-4" /> },
-  { name: 'السيدان', icon: <div className="w-4 h-4 rounded bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-[10px]">S</div> },
-  { name: 'السيارات متعددة الاستخدامات SUV', icon: <Shield className="w-4 h-4" /> },
-  { name: 'الهجينة HEV', icon: <Zap className="w-4 h-4" /> },
-  { name: 'العائلية والفخمة', icon: <Sparkles className="w-4 h-4" /> },
-];
-
 export const CategoryFilter: React.FC<CategoryFilterProps> = ({ selectedCategory, onSelectCategory }) => {
+  const { t } = useApp();
+
+  const categoriesList: { id: CarCategory; label: string }[] = [
+    { id: 'الكل', label: t('catAll') },
+    { id: 'السيدان', label: t('catSedan') },
+    { id: 'السيارات متعددة الاستخدامات SUV', label: t('catSUV') },
+    { id: 'الهجينة HEV', label: t('catHybrid') },
+    { id: 'العائلية والفخمة', label: t('catLuxury') },
+  ];
+
   return (
-    <div className="flex items-center gap-3 overflow-x-auto pb-2 pt-1 no-scrollbar">
-      {categories.map((cat) => {
-        const isSelected = selectedCategory === cat.name;
+    <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+      {categoriesList.map((category) => {
+        const isSelected = selectedCategory === category.id;
         return (
           <button
-            key={cat.name}
-            onClick={() => onSelectCategory(cat.name)}
-            className={`flex items-center gap-2.5 px-6 py-3.5 rounded-2xl font-bold text-sm whitespace-nowrap transition-all shadow-md ${
+            key={category.id}
+            onClick={() => onSelectCategory(category.id)}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors border ${
               isSelected
-                ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-blue-500/30 transform scale-105'
-                : 'bg-navy-950 text-slate-300 hover:bg-navy-850 hover:text-white border border-blue-500/20'
+                ? 'bg-accent text-white border-accent shadow-sm'
+                : 'bg-surface text-text hover:bg-slate-900 hover:text-white dark:hover:bg-slate-800 dark:hover:text-white border-border'
             }`}
           >
-            {cat.icon}
-            <span>{cat.name}</span>
+            {category.label}
           </button>
         );
       })}

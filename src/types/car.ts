@@ -1,31 +1,69 @@
 export type CarCategory = 'الكل' | 'السيدان' | 'السيارات متعددة الاستخدامات SUV' | 'الهجينة HEV' | 'العائلية والفخمة';
 
+export interface SpecGroup {
+  groupNameAr: string;
+  groupNameEn: string;
+  items: { keyAr: string; keyEn: string; valueAr: string; valueEn: string }[];
+}
+
 export interface Car {
   id: string;
-  name: string;
-  brand: string;
+  nameAr: string;
+  nameEn: string;
+  brandAr: string;
+  brandEn: string;
+  model: string;
   category: CarCategory;
-  startingPrice: number;
-  pricePerDay?: number;
+  price: number;
   pricePerMonth?: number;
   year: number;
+  mileage: number; // in KM (0 for new)
   transmission: 'أوتوماتيك' | 'يدوي';
   fuelType: 'بنزين' | 'كهرباء' | 'هجين';
+  bodyTypeAr: string;
+  bodyTypeEn: string;
+  engineAr: string;
+  engineEn: string;
+  drivetrainAr: string;
+  drivetrainEn: string;
+  locationAr: string;
+  locationEn: string;
+  conditionTagAr: string;
+  conditionTagEn: string;
   seats: number;
   image: string;
   gallery: string[];
-  features: string[];
+  featuresAr: string[];
+  featuresEn: string[];
+  specs: SpecGroup[];
   rating: number;
   reviewsCount: number;
   isFeatured?: boolean;
   isNew?: boolean;
-  description: string;
+  descriptionAr: string;
+  descriptionEn: string;
+}
+
+export interface FilterOptions {
+  category: CarCategory;
+  brand: string;
+  transmission: string;
+  fuelType: string;
+  condition: string;
+  minPrice: number;
+  maxPrice: number;
+  minYear: number;
+  maxYear: number;
+  searchQuery: string;
+  sortBy: 'latest' | 'price-asc' | 'price-desc' | 'mileage-asc' | 'year-desc';
 }
 
 export interface ServiceItem {
   id: string;
-  title: string;
-  description: string;
+  titleAr: string;
+  titleEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
   iconName: string;
   actionType: 'test-drive' | 'quote' | 'showroom' | 'maintenance' | 'financing';
 }
@@ -35,9 +73,9 @@ export interface BookingFormData {
   carName: string;
   fullName: string;
   phone: string;
-  email: string;
+  email?: string;
   startDate: string;
-  endDate: string;
+  endDate?: string;
   pickupLocation: string;
   notes?: string;
 }

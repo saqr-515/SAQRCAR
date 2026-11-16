@@ -1,59 +1,55 @@
 import React from 'react';
 import { Calculator, MapPin, Wrench, CreditCard } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 
 interface QuickAssistanceProps {
   onOpenService: (actionType: 'test-drive' | 'quote' | 'showroom' | 'maintenance' | 'financing') => void;
 }
 
 export const QuickAssistance: React.FC<QuickAssistanceProps> = ({ onOpenService }) => {
-  return (
-    <div className="relative z-25 max-w-6xl mx-auto px-4 -mt-16 mb-16">
-      <div className="bg-navy-900/90 backdrop-blur-xl border border-blue-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-blue-500/10">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+  const { t } = useApp();
 
-          {/* Heading */}
-          <div className="flex items-center gap-4 text-right">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 flex items-center justify-center text-white font-black text-2xl shadow-lg shadow-blue-500/30 shrink-0">
-              S
-            </div>
-            <div>
-              <h3 className="text-xl font-black text-white">خدمات عملاء صقر الفورية (VIP)</h3>
-              <p className="text-xs text-blue-400 font-semibold tracking-wide mt-0.5">اختر الخدمة الفورية للبدء بكل راحة ورفاهية</p>
-            </div>
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6 relative z-20">
+      <div className="bg-surface rounded-lg border border-border shadow-card p-4 sm:p-5">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+
+          <div className="ltr:text-left rtl:text-right">
+            <h3 className="text-sm font-bold text-text">{t('quickTitle')}</h3>
+            <p className="text-xs text-text-muted mt-0.5">{t('quickDesc')}</p>
           </div>
 
-          {/* Quick Action Pill Buttons */}
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full md:w-auto">
             <button
               onClick={() => onOpenService('quote')}
-              className="flex items-center gap-2 bg-navy-950 hover:bg-navy-850 text-slate-200 hover:text-blue-400 border border-blue-500/20 hover:border-blue-500/50 px-4 py-3.5 rounded-2xl text-xs font-bold transition-all shadow-sm"
+              className="flex items-center justify-center gap-2 bg-bg hover:bg-slate-900 hover:text-white dark:hover:bg-slate-800 dark:hover:text-white text-text border border-border px-3 py-2 rounded text-xs font-medium transition-colors"
             >
-              <Calculator className="w-4 h-4 text-blue-400" />
-              <span>طلب عرض سعر خاص</span>
+              <Calculator className="w-3.5 h-3.5 text-accent" />
+              <span>{t('quickQuote')}</span>
             </button>
 
             <button
               onClick={() => onOpenService('showroom')}
-              className="flex items-center gap-2 bg-navy-950 hover:bg-navy-850 text-slate-200 hover:text-blue-400 border border-blue-500/20 hover:border-blue-500/50 px-4 py-3.5 rounded-2xl text-xs font-bold transition-all shadow-sm"
+              className="flex items-center justify-center gap-2 bg-bg hover:bg-slate-900 hover:text-white dark:hover:bg-slate-800 dark:hover:text-white text-text border border-border px-3 py-2 rounded text-xs font-medium transition-colors"
             >
-              <MapPin className="w-4 h-4 text-blue-400" />
-              <span>ابحث عن صالة عرض</span>
+              <MapPin className="w-3.5 h-3.5 text-accent" />
+              <span>{t('quickShowrooms')}</span>
             </button>
 
             <button
               onClick={() => onOpenService('maintenance')}
-              className="flex items-center gap-2 bg-navy-950 hover:bg-navy-850 text-slate-200 hover:text-blue-400 border border-blue-500/20 hover:border-blue-500/50 px-4 py-3.5 rounded-2xl text-xs font-bold transition-all shadow-sm"
+              className="flex items-center justify-center gap-2 bg-bg hover:bg-slate-900 hover:text-white dark:hover:bg-slate-800 dark:hover:text-white text-text border border-border px-3 py-2 rounded text-xs font-medium transition-colors"
             >
-              <Wrench className="w-4 h-4 text-blue-400" />
-              <span>حجز صيانة VIP</span>
+              <Wrench className="w-3.5 h-3.5 text-accent" />
+              <span>{t('quickMaintenance')}</span>
             </button>
 
             <button
               onClick={() => onOpenService('financing')}
-              className="flex items-center gap-2 bg-gradient-to-r from-blue-600 via-blue-500 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-5 py-3.5 rounded-2xl text-xs font-black transition-all shadow-lg shadow-blue-500/30"
+              className="flex items-center justify-center gap-2 bg-accent hover:bg-accent-hover text-white px-3 py-2 rounded text-xs font-medium transition-colors shadow-sm hover:text-white"
             >
-              <CreditCard className="w-4 h-4" />
-              <span>تمويل صقر 0%</span>
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>{t('quickCalculator')}</span>
             </button>
           </div>
 

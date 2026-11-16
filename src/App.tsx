@@ -10,58 +10,97 @@ import { CarDetailsModal } from './components/modals/CarDetailsModal';
 import { BookingModal } from './components/modals/BookingModal';
 import { ServiceModal } from './components/modals/ServiceModal';
 import { AuthModal } from './components/modals/AuthModal';
-import { Car } from './types/car';
+import { AboutModal } from './components/modals/AboutModal';
+import { TermsModal } from './components/modals/TermsModal';
+import { PrivacyModal } from './components/modals/PrivacyModal';
+import { Car, CarCategory } from './types/car';
+import { useApp } from './context/AppContext';
 
 export function App() {
+  const { dir } = useApp();
+
   const [selectedCarForDetails, setSelectedCarForDetails] = useState<Car | null>(null);
   const [selectedCarForBooking, setSelectedCarForBooking] = useState<Car | null>(null);
   const [activeServiceAction, setActiveServiceAction] = useState<'test-drive' | 'quote' | 'showroom' | 'maintenance' | 'financing' | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
 
-  const handleExploreClick = () => {
+  // Modals for About, Terms, Privacy
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isTermsOpen, setIsTermsOpen] = useState(false);
+  const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
+
+  const [headerSearchQuery, setHeaderSearchQuery] = useState('');
+  const [heroSearchParams, setHeroSearchParams] = useState<{
+    brand: string;
+    category: CarCategory;
+    maxPrice: string;
+    query: string;
+  } | null>(null);
+
+  const scrollToCarsSection = () => {
     const carsSection = document.getElementById('cars');
     if (carsSection) {
       carsSection.scrollIntoView({ behavior: 'smooth' });
     }
   };
 
+  const scrollToOffersSection = () => {
+    const offersSection = document.getElementById('offers');
+    if (offersSection) {
+      offersSection.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const handleHeaderSearchChange = (query: string) => {
+    setHeaderSearchQuery(query);
+    setHeroSearchParams((prev) => ({
+      brand: prev?.brand || 'الكل',
+      category: prev?.category || 'الكل',
+      maxPrice: prev?.maxPrice || '',
+      query: query
+    }));
+  };
+
   return (
-    <div className="min-h-screen bg-navy-950 text-slate-100 flex flex-col font-sans" dir="rtl">
-      {/* Navbar */}
+    <div className="min-h-screen bg-bg text-text flex flex-col font-sans transition-colors duration-200" dir={dir}>
+      {/* Header Navbar */}
       <Navbar
         onOpenAuth={() => setIsAuthOpen(true)}
         onOpenService={(action) => setActiveServiceAction(action)}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onToggleTheme={() => {
-          alert('وضع صقر الأزرق الداكن نشط بالفعل مع إضاءة العرض الاحترافية.');
-        }}
+        searchQuery={headerSearchQuery}
+        onSearchChange={handleHeaderSearchChange}
       />
 
-      {/* Main Content */}
+      {/* Main Home Sections */}
       <main className="flex-1">
         <HeroSection
-          onExploreClick={handleExploreClick}
-          onOpenTestDrive={() => setActiveServiceAction('test-drive')}
+          onExploreClick={scrollToCarsSection}
+          onOffersClick={scrollToOffersSection}
         />
+
         <QuickAssistance
           onOpenService={(action) => setActiveServiceAction(action)}
         />
+
         <CarsGrid
           onSelectCar={(car) => setSelectedCarForDetails(car)}
           onBookCar={(car) => setSelectedCarForBooking(car)}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          externalSearchParams={heroSearchParams}
         />
+
         <ServicesSection
           onOpenService={(action) => setActiveServiceAction(action)}
         />
-        <OffersBanner onBookClick={handleExploreClick} />
+
+        <OffersBanner onBookClick={scrollToCarsSection} />
       </main>
 
       {/* Footer */}
-      <Footer />
+      <Footer
+        onNavigateAbout={() => setIsAboutOpen(true)}
+        onNavigateTerms={() => setIsTermsOpen(true)}
+        onNavigatePrivacy={() => setIsPrivacyOpen(true)}
+      />
 
       {/* Modals */}
       <CarDetailsModal
@@ -88,6 +127,21 @@ export function App() {
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
+      />
+
+      <AboutModal
+        isOpen={isAboutOpen}
+        onClose={() => setIsAboutOpen(false)}
+      />
+
+      <TermsModal
+        isOpen={isTermsOpen}
+        onClose={() => setIsTermsOpen(false)}
+      />
+
+      <PrivacyModal
+        isOpen={isPrivacyOpen}
+        onClose={() => setIsPrivacyOpen(false)}
       />
     </div>
   );

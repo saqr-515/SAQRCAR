@@ -1,46 +1,40 @@
 import React from 'react';
-import { Sparkles, Percent } from 'lucide-react';
+import { ArrowLeft, Percent } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 
 interface OffersBannerProps {
   onBookClick: () => void;
 }
 
 export const OffersBanner: React.FC<OffersBannerProps> = ({ onBookClick }) => {
+  const { t, lang } = useApp();
+
   return (
-    <section id="offers" className="py-20 bg-navy-950">
+    <section id="offers" className="py-12 bg-bg">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 border border-blue-500/40 p-8 sm:p-14 shadow-2xl shadow-blue-500/10 backdrop-blur-xl">
+        <div className="bg-slate-900 text-white rounded-lg p-6 sm:p-10 border border-slate-800 flex flex-col md:flex-row items-center justify-between gap-6 shadow-subtle">
 
-          {/* Background Decorative glow */}
-          <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/15 rounded-full blur-[100px] pointer-events-none"></div>
-
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-
-            <div className="lg:col-span-8 space-y-5 text-right">
-              <div className="inline-flex items-center gap-2 bg-navy-950/80 border border-blue-500/30 px-5 py-2 rounded-full text-blue-400 text-sm font-bold backdrop-blur-xl">
-                <Percent className="w-4 h-4 text-blue-400" />
-                <span>عروض التمويل الحصرية من صقر - مرابحة 0%</span>
-              </div>
-
-              <h2 className="text-3xl sm:text-5xl font-black text-white leading-tight">
-                امتلك سيارة أحلامك اليوم مع برامج التمويل الحصرية ونسبة مرابحة <span className="bg-gradient-to-r from-white via-blue-200 to-blue-400 bg-clip-text text-transparent">0% حصرياً</span> من SAQR للسيارات
-              </h2>
-
-              <p className="text-slate-300 text-base sm:text-lg max-w-2xl leading-relaxed">
-                باقات تمويلية ميسرة بالتعاون مع كبرى المصارف السعودية، تشمل صيانة مجانية، وتأمين شامل، وخدمة التوصيل الفاخر حتى باب منزلك.
-              </p>
+          <div className="space-y-2 ltr:text-left rtl:text-right max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-500/20 text-blue-200 text-xs font-semibold rounded border border-blue-400/20">
+              <Percent className="w-3.5 h-3.5" />
+              <span>{t('offersTag')}</span>
             </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white leading-tight">
+              {t('offersTitle')}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-normal">
+              {t('offersDesc')}
+            </p>
+          </div>
 
-            <div className="lg:col-span-4 flex justify-lg-end">
-              <button
-                onClick={onBookClick}
-                className="w-full sm:w-auto flex items-center justify-center gap-3 bg-gradient-to-r from-blue-600 via-blue-500 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white font-black px-8 py-5 rounded-2xl shadow-xl shadow-blue-500/30 transition-all transform hover:-translate-y-1 text-base tracking-wide"
-              >
-                <Sparkles className="w-5 h-5" />
-                <span>احصل على عرض صقر</span>
-              </button>
-            </div>
-
+          <div className="shrink-0 w-full md:w-auto">
+            <button
+              onClick={onBookClick}
+              className="w-full md:w-auto bg-accent hover:bg-accent-hover text-white font-medium px-5 py-3 rounded text-xs transition-colors flex items-center justify-center gap-2 shadow-sm"
+            >
+              <span>{t('offersBtn')}</span>
+              <ArrowLeft className={`w-4 h-4 ${lang === 'en' ? 'rotate-180' : ''}`} />
+            </button>
           </div>
 
         </div>

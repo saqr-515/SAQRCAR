@@ -1,22 +1,31 @@
-import React, { useState } from 'react';
-import { Search, User, Settings, MapPin, Menu, X } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Search, User, MapPin, Menu, X, Phone, Car, ChevronLeft, Globe, Sun, Moon } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 
 interface NavbarProps {
   onOpenAuth: () => void;
-  onOpenService: (action: any) => void;
+  onOpenService: (action: 'test-drive' | 'quote' | 'showroom' | 'maintenance' | 'financing') => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
-  onToggleTheme?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onOpenService,
   searchQuery = '',
-  onSearchChange,
-  onToggleTheme
+  onSearchChange
 }) => {
+  const { lang, theme, toggleLanguage, toggleTheme, t } = useApp();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Focus input when search bar opens
+  useEffect(() => {
+    if (isSearchOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [isSearchOpen]);
 
   const handleSearchInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -29,180 +38,293 @@ export const Navbar: React.FC<NavbarProps> = ({
     }
   };
 
-  return (
-    <header className="sticky top-0 z-50 bg-navy-950/90 backdrop-blur-2xl border-b border-blue-500/20 shadow-2xl shadow-blue-500/5">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20 gap-4">
+  const handleQuickTag = (tag: string) => {
+    if (onSearchChange) {
+      onSearchChange(tag);
+    }
+    const carsSection = document.getElementById('cars');
+    if (carsSection) {
+      carsSection.scrollIntoView({ behavior: 'smooth' });
+    }
+    setIsSearchOpen(false);
+  };
 
-          {/* 1. Right (RTL): Blue square icon badge with white 'S' + Brand name */}
+  return (
+    <header className="sticky top-0 z-40 bg-surface border-b border-border shadow-subtle">
+
+      {/* Main Navbar Header */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="relative flex items-center justify-between h-20 gap-4 sm:gap-6">
+
+          {/* 1. Brand Logo & Crest */}
           <div
-            className="flex items-center gap-3 cursor-pointer group shrink-0"
+            className="flex items-center gap-2.5 sm:gap-3 cursor-pointer shrink-0 group"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           >
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-blue-800 flex items-center justify-center shadow-lg shadow-blue-500/30 group-hover:scale-105 transition-transform text-white font-black text-xl">
-              S
+            <div className="w-10 h-10 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-white shadow-sm group-hover:bg-accent transition-colors">
+              <Car className="w-5 h-5 text-accent group-hover:text-white transition-colors" />
             </div>
             <div>
-              <span className="text-base sm:text-xl font-black bg-gradient-to-r from-white via-blue-200 to-blue-400 bg-clip-text text-transparent tracking-wide">
-                SAQR للسيارات
+              <span className="text-base sm:text-lg font-bold text-text tracking-tight block leading-tight group-hover:text-accent transition-colors">
+                {t('brandName')}
               </span>
-              <span className="block text-[9px] text-slate-400 tracking-widest font-bold">SAQR CARS KSA</span>
+              <span className="text-[9px] sm:text-[10px] text-text-muted font-medium tracking-widest block">
+                {t('brandSub')}
+              </span>
             </div>
           </div>
 
-          {/* 2. Integrated Search Input */}
-          <div className="hidden md:flex flex-1 max-w-xs lg:max-w-sm mx-2">
-            <div className="relative w-full">
-              <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={handleSearchInput}
-                placeholder="ابحث عن سيارة..."
-                className="w-full bg-navy-900/90 border border-blue-500/25 text-white placeholder-slate-400 pr-10 pl-4 py-2.5 rounded-xl focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 transition-all text-xs sm:text-sm shadow-inner"
-              />
+          {/* 2. Main Center Navigation Menu (Hidden when inline search is open) */}
+          {!isSearchOpen && (
+            <nav className="hidden lg:flex items-center gap-6 xl:gap-8 text-xs font-semibold text-text">
+              <a
+                href="#"
+                className="hover:text-accent transition-colors py-1 relative group"
+              >
+                <span>{t('navHome')}</span>
+                <span className="absolute bottom-0 right-0 w-0 h-0.5 bg-accent group-hover:w-full transition-all"></span>
+              </a>
+
+              <a
+                href="#cars"
+                className="hover:text-accent transition-colors py-1 relative group"
+              >
+                <span>{t('navCars')}</span>
+                <span className="absolute bottom-0 right-0 w-0 h-0.5 bg-accent group-hover:w-full transition-all"></span>
+              </a>
+
+              <a
+                href="#offers"
+                className="hover:text-accent transition-colors py-1 relative group flex items-center gap-1"
+              >
+                <span>{t('navOffers')}</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
+              </a>
+
+              <a
+                href="#services"
+                className="hover:text-accent transition-colors py-1 relative group"
+              >
+                <span>{t('navServices')}</span>
+              </a>
+
+              <button
+                onClick={() => onOpenService('showroom')}
+                className="hover:text-accent transition-colors py-1 flex items-center gap-1 text-text-muted"
+              >
+                <MapPin className="w-3.5 h-3.5 text-accent" />
+                <span>{t('navShowrooms')}</span>
+              </button>
+            </nav>
+          )}
+
+          {/* Expanded Inline Search Overlay */}
+          {isSearchOpen && (
+            <div className="flex-1 max-w-2xl mx-2 sm:mx-4 animate-in fade-in duration-150">
+              <div className="relative flex items-center">
+                <Search className="w-4 h-4 text-accent absolute ltr:left-3.5 rtl:right-3.5 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={handleSearchInput}
+                  placeholder={t('navSearchPlaceholder')}
+                  className="w-full bg-bg border border-accent text-text placeholder-text-muted text-xs ltr:pl-10 ltr:pr-24 rtl:pr-10 rtl:pl-24 py-2.5 rounded-lg focus:outline-none ring-2 ring-accent/20"
+                />
+                <button
+                  onClick={() => setIsSearchOpen(false)}
+                  className="absolute ltr:right-2 rtl:left-2 text-xs font-medium text-text-muted hover:text-text px-2 py-1 rounded bg-bg border border-border transition-colors flex items-center gap-1"
+                >
+                  <span>{t('navCancel')}</span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Quick Suggestion Pills */}
+              <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-text-muted overflow-x-auto pb-1 no-scrollbar">
+                <span>{t('navSuggestions')}</span>
+                {['كامري', 'باترول', 'لكسز', 'SUV', 'هجين'].map((tag) => (
+                  <button
+                    key={tag}
+                    onClick={() => handleQuickTag(tag)}
+                    className="px-2 py-0.5 bg-bg hover:bg-slate-200/50 dark:hover:bg-slate-800 rounded border border-border text-text font-medium text-[10px] transition-colors whitespace-nowrap"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* 3. Center: Navigation Links */}
-          <nav className="hidden xl:flex items-center gap-6">
-            <a href="#" className="text-slate-200 hover:text-blue-400 font-bold text-sm transition-colors tracking-wide">
-              الرئيسية
-            </a>
-            <a href="#cars" className="text-slate-200 hover:text-blue-400 font-bold text-sm transition-colors tracking-wide">
-              أسطول صقر
-            </a>
-            <a href="#offers" className="text-slate-200 hover:text-blue-400 font-bold text-sm transition-colors tracking-wide">
-              العروض الحصرية
-            </a>
-            <a href="#services" className="text-slate-200 hover:text-blue-400 font-bold text-sm transition-colors tracking-wide">
-              خدمات صقر VIP
-            </a>
-          </nav>
-
-          {/* 4. Left: Utility icons & Prominent blue primary button */}
+          {/* 3. Controls & Toggles (Soft, Gentle Hover & Focus States) */}
           <div className="hidden lg:flex items-center gap-2.5 shrink-0">
-            {/* Settings gear */}
+
+            {/* Language Switcher */}
             <button
-              onClick={onToggleTheme}
-              className="p-2.5 rounded-xl bg-navy-900 hover:bg-navy-850 text-blue-400 border border-blue-500/20 hover:border-blue-500/40 transition-all shadow-sm hover:scale-105"
-              title="الإعدادات ومظهر صقر"
-              aria-label="Settings"
+              onClick={toggleLanguage}
+              className="px-3 py-2 rounded-lg bg-bg hover:bg-slate-200/40 active:bg-slate-200/70 dark:hover:bg-slate-800/80 text-text border border-border hover:border-slate-300 dark:hover:border-slate-700 text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm focus:outline-none focus:ring-2 focus:ring-accent/30"
+              title="Switch Language / تغيير اللغة"
             >
-              <Settings className="w-4 h-4" />
+              <Globe className="w-3.5 h-3.5 text-accent" />
+              <span className="font-bold text-text">{lang === 'ar' ? 'English' : 'العربية'}</span>
             </button>
 
-            {/* Location pin */}
+            {/* Theme Toggle (Light / Dark) */}
             <button
-              onClick={() => onOpenService('showroom')}
-              className="p-2.5 rounded-xl bg-navy-900 hover:bg-navy-850 text-blue-400 border border-blue-500/20 hover:border-blue-500/40 transition-all shadow-sm hover:scale-105"
-              title="فروع صالات العرض"
-              aria-label="Showrooms"
+              onClick={toggleTheme}
+              className="p-2 rounded-lg bg-bg hover:bg-slate-200/40 active:bg-slate-200/70 dark:hover:bg-slate-800/80 text-text border border-border hover:border-slate-300 dark:hover:border-slate-700 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-accent/30"
+              title={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
             >
-              <MapPin className="w-4 h-4" />
+              {theme === 'light' ? (
+                <Moon className="w-4 h-4 text-text-muted" />
+              ) : (
+                <Sun className="w-4 h-4 text-amber-400" />
+              )}
             </button>
 
-            {/* Prominent Blue Primary Button */}
+            {/* Search Trigger Button */}
+            {!isSearchOpen && (
+              <button
+                onClick={() => setIsSearchOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-bg hover:bg-slate-200/40 active:bg-slate-200/70 dark:hover:bg-slate-800/80 text-text border border-border hover:border-slate-300 dark:hover:border-slate-700 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-accent/30"
+                title={t('navSearchBtn')}
+              >
+                <Search className="w-3.5 h-3.5 text-accent" />
+                <span className="text-text-muted">{t('navSearchBtn')}</span>
+              </button>
+            )}
+
+            {/* Call Button */}
+            <a
+              href="tel:920001234"
+              className="p-2.5 rounded-lg bg-bg hover:bg-slate-200/40 active:bg-slate-200/70 dark:hover:bg-slate-800/80 border border-border hover:border-slate-300 dark:hover:border-slate-700 text-text transition-colors focus:outline-none focus:ring-2 focus:ring-accent/30"
+              title="Call Us"
+            >
+              <Phone className="w-4 h-4 text-accent" />
+            </a>
+
+            {/* Login Primary CTA */}
             <button
               onClick={onOpenAuth}
-              className="flex items-center gap-2 bg-gradient-to-r from-blue-600 via-blue-500 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-4 py-2.5 rounded-xl font-black text-xs sm:text-sm shadow-lg shadow-blue-500/30 transition-all transform hover:-translate-y-0.5"
+              className="flex items-center gap-2 bg-accent hover:bg-accent-hover text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-accent/30"
             >
-              <User className="w-4 h-4 text-white" />
-              <span>حسابي / تسجيل الدخول</span>
+              <User className="w-4 h-4" />
+              <span>{t('navLogin')}</span>
             </button>
+
           </div>
 
-          {/* Mobile Menu Toggle & Actions */}
-          <div className="lg:hidden flex items-center gap-2">
+          {/* Mobile Actions & Toggles */}
+          <div className="lg:hidden flex items-center gap-1.5">
+
+            {/* Mobile Language Toggle */}
+            <button
+              onClick={toggleLanguage}
+              className="px-2.5 py-1.5 rounded-lg bg-bg text-text border border-border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-accent/30"
+            >
+              {lang === 'ar' ? 'EN' : 'عربي'}
+            </button>
+
+            {/* Mobile Theme Toggle */}
+            <button
+              onClick={toggleTheme}
+              className="p-1.5 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4 text-text-muted" /> : <Sun className="w-4 h-4 text-amber-400" />}
+            </button>
+
+            <button
+              onClick={() => setIsSearchOpen(!isSearchOpen)}
+              className="p-2 rounded-lg bg-bg border border-border text-text focus:outline-none focus:ring-2 focus:ring-accent/30"
+              aria-label="Search"
+            >
+              <Search className="w-4 h-4 text-accent" />
+            </button>
+
             <button
               onClick={onOpenAuth}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 text-white font-bold text-xs shadow-sm shadow-blue-500/30"
+              className="px-2.5 py-1.5 bg-accent text-white font-bold text-xs rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent/30"
             >
-              حسابي
+              {t('navMyAccount')}
             </button>
+
             <button
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="p-2.5 rounded-xl bg-navy-900 text-blue-400 border border-blue-500/20 hover:bg-navy-850 focus:outline-none"
+              className="p-2 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
+              aria-label="Menu"
             >
-              {isMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {isMenuOpen ? <X className="w-5 h-5 text-accent" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
 
         </div>
       </div>
 
-      {/* Mobile Menu Dropdown */}
+      {/* Mobile Menu Drawer */}
       {isMenuOpen && (
-        <div className="lg:hidden bg-navy-900/95 backdrop-blur-2xl border-b border-blue-500/20 px-6 pt-4 pb-8 space-y-4 shadow-2xl animate-in fade-in">
-          <div className="relative w-full pt-2">
-            <Search className="absolute right-4 top-1/2 translate-y-1 w-4 h-4 text-blue-400" />
+        <div className="lg:hidden bg-surface border-t border-border p-4 space-y-3 shadow-dropdown animate-in fade-in">
+          <div className="relative w-full">
+            <Search className="w-4 h-4 text-text-muted absolute ltr:left-3 rtl:right-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={handleSearchInput}
-              placeholder="ابحث عن سيارة..."
-              className="w-full bg-navy-950 border border-blue-500/25 text-white placeholder-slate-400 pr-11 pl-4 py-3 rounded-2xl focus:outline-none focus:border-blue-400 text-sm"
+              placeholder={t('navSearchPlaceholder')}
+              className="w-full bg-bg border border-border text-text placeholder-text-muted ltr:pl-9 ltr:pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded-lg text-xs focus:outline-none focus:border-accent"
             />
           </div>
 
-          <div className="space-y-1 pt-2">
+          <div className="flex flex-col space-y-2 text-xs font-semibold text-text pt-1">
             <a
               href="#"
               onClick={() => setIsMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl text-base font-bold text-slate-200 hover:bg-navy-850 hover:text-blue-400 transition-colors"
+              className="p-2 rounded hover:bg-bg transition-colors"
             >
-              الرئيسية
+              {t('navHome')}
             </a>
             <a
               href="#cars"
               onClick={() => setIsMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl text-base font-bold text-slate-200 hover:bg-navy-850 hover:text-blue-400 transition-colors"
+              className="p-2 rounded hover:bg-bg transition-colors flex items-center justify-between"
             >
-              أسطول صقر
+              <span>{t('navCars')}</span>
+              <ChevronLeft className="w-4 h-4 text-text-muted rtl:rotate-0 ltr:rotate-180" />
             </a>
             <a
               href="#offers"
               onClick={() => setIsMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl text-base font-bold text-slate-200 hover:bg-navy-850 hover:text-blue-400 transition-colors"
+              className="p-2 rounded hover:bg-bg transition-colors flex items-center justify-between"
             >
-              العروض الحصرية
+              <span>{t('navOffers')}</span>
+              <span className="text-[10px] bg-accent/10 text-accent font-bold px-1.5 py-0.5 rounded">0%</span>
             </a>
             <a
               href="#services"
               onClick={() => setIsMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl text-base font-bold text-slate-200 hover:bg-navy-850 hover:text-blue-400 transition-colors"
+              className="p-2 rounded hover:bg-bg transition-colors"
             >
-              خدمات صقر VIP
+              {t('navServices')}
             </a>
           </div>
 
-          <div className="pt-4 border-t border-blue-500/20 flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => { setIsMenuOpen(false); onToggleTheme?.(); }}
-                className="flex-1 flex items-center justify-center gap-2 text-slate-200 bg-navy-950 border border-blue-500/20 py-3 rounded-xl font-bold text-sm"
-              >
-                <Settings className="w-4 h-4 text-blue-400" />
-                <span>الإعدادات</span>
-              </button>
-              <button
-                onClick={() => { setIsMenuOpen(false); onOpenService('showroom'); }}
-                className="flex-1 flex items-center justify-center gap-2 text-slate-200 bg-navy-950 border border-blue-500/20 py-3 rounded-xl font-bold text-sm"
-              >
-                <MapPin className="w-4 h-4 text-blue-400" />
-                <span>الفروع</span>
-              </button>
-            </div>
+          <div className="pt-2 border-t border-border flex gap-2">
+            <button
+              onClick={() => { setIsMenuOpen(false); onOpenService('showroom'); }}
+              className="flex-1 py-2 bg-bg border border-border rounded-lg text-xs font-semibold text-text flex items-center justify-center gap-1.5"
+            >
+              <MapPin className="w-3.5 h-3.5 text-accent" />
+              <span>{t('navShowrooms')}</span>
+            </button>
             <button
               onClick={() => { setIsMenuOpen(false); onOpenAuth(); }}
-              className="flex items-center justify-center gap-2 text-white bg-gradient-to-r from-blue-600 to-blue-700 py-3.5 rounded-xl font-black text-sm shadow-lg shadow-blue-500/30"
+              className="flex-1 py-2 bg-accent text-white rounded-lg text-xs font-bold shadow-sm"
             >
-              <User className="w-4 h-4 text-white" />
-              <span>حسابي / تسجيل الدخول</span>
+              {t('navLogin')}
             </button>
           </div>
         </div>
       )}
+
     </header>
   );
 };
