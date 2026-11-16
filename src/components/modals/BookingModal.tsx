@@ -10,13 +10,15 @@ interface BookingModalProps {
 }
 
 export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSuccess }) => {
-  const { t } = useApp();
+  const { t, lang } = useApp();
   if (!car) return null;
+
+  const carName = lang === 'en' ? car.nameEn : car.nameAr;
 
   const [formData, setFormData] = useState({
     fullName: '',
     phone: '',
-    pickupLocation: 'Riyadh Main Branch - King Fahd Rd',
+    pickupLocation: 'فرع الرياض الرئيسي - طريق الملك فهد',
     notes: ''
   });
 
@@ -57,7 +59,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
           <div>
             <div className="mb-5 border-b border-border pb-3">
               <span className="text-xs font-semibold text-accent">{t('bookingTitle')}</span>
-              <h2 className="text-lg font-bold text-text">{car.name}</h2>
+              <h2 className="text-lg font-bold text-text">{carName}</h2>
               <p className="text-xs text-text-muted mt-0.5 tabular-nums">
                 {t('cardTotalPrice')}: <span className="font-semibold text-text">{car.price.toLocaleString()} {t('cardTotalCurrency')}</span>
               </p>

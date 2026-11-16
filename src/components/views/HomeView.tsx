@@ -4,32 +4,30 @@ import { QuickAssistance } from '../home/QuickAssistance';
 import { CarsGrid } from '../home/CarsGrid';
 import { ServicesSection } from '../home/ServicesSection';
 import { OffersBanner } from '../home/OffersBanner';
-import { Car } from '../../types/car';
+import { Car, CarCategory } from '../../types/car';
 
 interface HomeViewProps {
   onExploreClick: () => void;
-  onOpenTestDrive: () => void;
+  onOffersClick?: () => void;
   onOpenService: (action: any) => void;
   onSelectCar: (car: Car) => void;
   onBookCar: (car: Car) => void;
-  searchQuery: string;
-  onSearchChange: (query: string) => void;
+  externalSearchParams?: { brand: string; category: CarCategory; maxPrice: string; query: string } | null;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onExploreClick,
-  onOpenTestDrive,
+  onOffersClick,
   onOpenService,
   onSelectCar,
   onBookCar,
-  searchQuery,
-  onSearchChange,
+  externalSearchParams,
 }) => {
   return (
     <>
       <HeroSection
         onExploreClick={onExploreClick}
-        onOpenTestDrive={onOpenTestDrive}
+        onOffersClick={onOffersClick}
       />
       <QuickAssistance
         onOpenService={onOpenService}
@@ -37,8 +35,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <CarsGrid
         onSelectCar={onSelectCar}
         onBookCar={onBookCar}
-        searchQuery={searchQuery}
-        onSearchChange={onSearchChange}
+        externalSearchParams={externalSearchParams}
       />
       <ServicesSection
         onOpenService={onOpenService}
