@@ -1,0 +1,103 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Car {
+  id              String   @id @default(uuid())
+  nameAr          String
+  nameEn          String
+  brandAr         String
+  brandEn         String
+  model           String
+  category        String
+  price           Float
+  pricePerMonth   Float?
+  year            Int
+  mileage         Int
+  transmission    String
+  fuelType        String
+  bodyTypeAr      String
+  bodyTypeEn      String
+  engineAr        String
+  engineEn        String
+  drivetrainAr    String
+  drivetrainEn    String
+  locationAr      String
+  locationEn      String
+  conditionTagAr  String
+  conditionTagEn  String
+  seats           Int
+  image           String
+  gallery         String
+  featuresAr      String
+  featuresEn      String
+  specs           SpecGroup[]
+  rating          Float    @default(5.0)
+  reviewsCount    Int      @default(0)
+  isFeatured      Boolean  @default(false)
+  isNew           Boolean  @default(false)
+  descriptionAr   String
+  descriptionEn   String
+  bookings        Booking[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([category])
+  @@index([brandEn])
+  @@index([price])
+}
+
+model SpecGroup {
+  id          String     @id @default(uuid())
+  carId       String
+  car         Car        @relation(fields: [carId], references: [id], onDelete: Cascade)
+  groupNameAr String
+  groupNameEn String
+  items       SpecItem[]
+}
+
+model SpecItem {
+  id          String    @id @default(uuid())
+  specGroupId String
+  specGroup   SpecGroup @relation(fields: [specGroupId], references: [id], onDelete: Cascade)
+  keyAr       String
+  keyEn       String
+  valueAr     String
+  valueEn     String
+}
+
+model Booking {
+  id             String   @id @default(uuid())
+  carId          String
+  car            Car      @relation(fields: [carId], references: [id])
+  fullName       String
+  phone          String
+  pickupLocation String
+  notes          String?
+  status         String   @default("PENDING")
+  createdAt      DateTime @default(now())
+}
+
+model ServiceInquiry {
+  id        String   @id @default(uuid())
+  fullName  String
+  phone     String
+  location  String
+  actionType String
+  date      String?
+  notes     String?
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+}
+
+model User {
+  id        String   @id @default(uuid())
+  phone     String   @unique
+  role      String   @default("USER")
+  createdAt DateTime @default(now())
+}
