@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 interface HeroSectionProps {
   onExploreClick: () => void;
   onOffersClick?: () => void;
+  onOpenTestDrive?: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({ onExploreClick, onOffersClick }) => {
