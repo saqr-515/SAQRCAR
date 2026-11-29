@@ -194,7 +194,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ car, onClose, 
               }}
               className="px-5 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-bold rounded transition-colors shadow-sm"
             >
-              {`حجز أو تواصل` || t('modalBookCTA')}
+              {t('modalBookCTA')}
             </button>
           </div>
         </div>

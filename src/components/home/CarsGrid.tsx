@@ -10,12 +10,16 @@ interface CarsGridProps {
   onSelectCar: (car: Car) => void;
   onBookCar: (car: Car) => void;
   externalSearchParams?: { brand: string; category: CarCategory; maxPrice: string; query: string } | null;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
 }
 
 export const CarsGrid: React.FC<CarsGridProps> = ({
   onSelectCar,
   onBookCar,
-  externalSearchParams
+  externalSearchParams,
+  searchQuery,
+  onSearchChange
 }) => {
   const { t, lang } = useApp();
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
@@ -47,6 +51,13 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
       }));
     }
   }, [externalSearchParams]);
+
+  // Sync controlled search query from parent (if provided)
+  React.useEffect(() => {
+    if (searchQuery !== undefined) {
+      setFilters((prev) => (prev.searchQuery === searchQuery ? prev : { ...prev, searchQuery }));
+    }
+  }, [searchQuery]);
 
   // Derived filtered & sorted cars list
   const filteredCars = useMemo(() => {
@@ -260,7 +271,10 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
               type="text"
               placeholder={t('filterSearchPlaceholder')}
               value={filters.searchQuery}
-              onChange={(e) => setFilters({ ...filters, searchQuery: e.target.value })}
+              onChange={(e) => {
+                setFilters({ ...filters, searchQuery: e.target.value });
+                onSearchChange?.(e.target.value);
+              }}
               className="w-full bg-bg border border-border text-text placeholder-text-muted ltr:pl-9 ltr:pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded text-xs focus:outline-none focus:border-accent"
             />
           </div>
