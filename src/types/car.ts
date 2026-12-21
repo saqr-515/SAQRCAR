@@ -42,6 +42,7 @@ export interface Car {
   isNew?: boolean;
   descriptionAr: string;
   descriptionEn: string;
+  createdAt?: string;
 }
 
 export interface FilterOptions {
@@ -77,5 +78,28 @@ export interface BookingFormData {
   startDate: string;
   endDate?: string;
   pickupLocation: string;
+  notes?: string;
+}
+
+
+export type ServiceActionType = ServiceItem['actionType'];
+
+export interface BookingRequest {
+  carId: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  startDate?: string;
+  endDate?: string;
+  pickupLocation: string;
+  notes?: string;
+}
+
+export interface ServiceInquiryRequest {
+  fullName: string;
+  phone: string;
+  location: string;
+  actionType: ServiceActionType;
+  date?: string;
   notes?: string;
 }

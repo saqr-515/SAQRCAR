@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Car } from '../../types/car';
 import { X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
+import { createBooking } from '../../services/api';
 
 interface BookingModalProps {
   car: Car | null;
@@ -11,33 +13,61 @@ interface BookingModalProps {
 
 export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSuccess }) => {
   const { t, lang } = useApp();
-  if (!car) return null;
+  const dialogRef = useModalAccessibility(Boolean(car), onClose);
 
   const [formData, setFormData] = useState({
     fullName: '',
     phone: '',
-    pickupLocation: 'Riyadh Main Branch - King Fahd Rd',
+    pickupLocation: 'رام الله · الفرع الرئيسي',
     notes: ''
   });
 
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  if (!car) return null;
+
+  const carName = lang === 'en' ? car.nameEn : car.nameAr;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitted(true);
-    setTimeout(() => {
-      onSuccess();
-      setIsSubmitted(false);
-    }, 2000);
+    setIsSubmitting(true);
+    setErrorMessage('');
+
+    try {
+      await createBooking({
+        carId: car.id,
+        fullName: formData.fullName.trim(),
+        phone: formData.phone.trim(),
+        pickupLocation: formData.pickupLocation,
+        notes: formData.notes.trim() || undefined
+      });
+      setIsSubmitted(true);
+      setTimeout(() => {
+        onSuccess();
+        setIsSubmitted(false);
+      }, 2000);
+    } catch {
+      setErrorMessage(
+        lang === 'ar'
+          ? 'تعذّر إرسال طلب الحجز. تأكد من تشغيل الخادم وحاول مرة أخرى.'
+          : 'Could not send the booking request. Check that the server is running and try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-lg bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 p-6 text-text">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('bookingTitle')} tabIndex={-1} className="relative w-full max-w-lg bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 p-6 text-text">
 
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
+          aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
           className="absolute top-4 ltr:right-4 rtl:left-4 p-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-text-muted hover:text-text transition-colors"
         >
           <X className="w-5 h-5" />
@@ -57,7 +87,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
           <div>
             <div className="mb-5 border-b border-border pb-3">
               <span className="text-xs font-semibold text-accent">{t('bookingTitle')}</span>
-              <h2 className="text-lg font-bold text-text">{lang === 'en' ? car.nameEn : car.nameAr}</h2>
+              <h2 className="text-lg font-bold text-text">{carName}</h2>
               <p className="text-xs text-text-muted mt-0.5 tabular-nums">
                 {t('cardTotalPrice')}: <span className="font-semibold text-text">{car.price.toLocaleString()} {t('cardTotalCurrency')}</span>
               </p>
@@ -65,11 +95,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
 
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block font-semibold text-text mb-1">{t('bookingFullName')}</label>
+                <label htmlFor="booking-full-name" className="block font-semibold text-text mb-1">{t('bookingFullName')}</label>
                 <input
+                  id="booking-full-name"
                   type="text"
                   required
-                  placeholder="e.g. Abdullah Al-Otaibi"
+                  autoComplete="name"
+                  placeholder="e.g. Ahmad Mohammad"
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                   className="w-full bg-bg border border-border text-text placeholder-text-muted px-3 py-2 rounded focus:outline-none focus:border-accent"
@@ -77,10 +109,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
               </div>
 
               <div>
-                <label className="block font-semibold text-text mb-1">{t('bookingPhone')}</label>
+                <label htmlFor="booking-phone" className="block font-semibold text-text mb-1">{t('bookingPhone')}</label>
                 <input
+                  id="booking-phone"
                   type="tel"
                   required
+                  autoComplete="tel"
+                  inputMode="tel"
                   placeholder="05xxxxxxxx"
                   dir="ltr"
                   value={formData.phone}
@@ -90,21 +125,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
               </div>
 
               <div>
-                <label className="block font-semibold text-text mb-1">{t('bookingBranch')}</label>
+                <label htmlFor="booking-branch" className="block font-semibold text-text mb-1">{t('bookingBranch')}</label>
                 <select
+                  id="booking-branch"
                   value={formData.pickupLocation}
                   onChange={(e) => setFormData({ ...formData, pickupLocation: e.target.value })}
                   className="w-full bg-bg border border-border text-text px-3 py-2 rounded focus:outline-none focus:border-accent"
                 >
-                  <option value="فرع الرياض الرئيسي - طريق الملك فهد">الرياض - طريق الملك فهد (Riyadh)</option>
-                  <option value="فرع جدة النموذجي - الكورنيش">جدة - الكورنيش (Jeddah)</option>
-                  <option value="فرع الظهران - الخبر">الخبر - الظهران (Khobar)</option>
+                  <option value="رام الله · الفرع الرئيسي">رام الله · الفرع الرئيسي (Ramallah)</option>
+                  <option value="غزة · فرع الجلاء">غزة · فرع الجلاء (Gaza)</option>
+                  <option value="نابلس · فرع رفيديا">نابلس · فرع رفيديا (Nablus)</option>
                 </select>
               </div>
 
               <div>
-                <label className="block font-semibold text-text mb-1">{t('bookingNotes')}</label>
+                <label htmlFor="booking-notes" className="block font-semibold text-text mb-1">{t('bookingNotes')}</label>
                 <textarea
+                  id="booking-notes"
                   rows={3}
                   placeholder="..."
                   value={formData.notes}
@@ -112,6 +149,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
                   className="w-full bg-bg border border-border text-text placeholder-text-muted p-2 rounded focus:outline-none focus:border-accent"
                 ></textarea>
               </div>
+
+              {errorMessage && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {errorMessage}
+                </p>
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
@@ -123,7 +166,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded bg-accent hover:bg-accent-hover text-white font-bold transition-colors shadow-sm"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded bg-accent hover:bg-accent-hover text-white font-bold transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {t('bookingConfirm')}
                 </button>
