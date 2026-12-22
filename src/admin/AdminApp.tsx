@@ -14,6 +14,7 @@ import {
   Sun,
   Trash2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { ApiError } from '../services/api';
 import type { Car } from '../types/car';
@@ -57,6 +58,7 @@ const labels = {
     editCar: 'تعديل سيارة',
     save: 'حفظ',
     delete: 'حذف',
+    close: 'إغلاق',
     archiveHint: 'لإخفاء سيارة بدون حذفها اختر الحالة «مؤرشفة» أو أوقف النشر.',
     published: 'منشورة في الموقع',
     status: 'الحالة',
@@ -125,6 +127,7 @@ const labels = {
     editCar: 'Edit car',
     save: 'Save',
     delete: 'Delete',
+    close: 'Close',
     archiveHint: 'To hide a car without deleting it, choose Archived or turn publishing off.',
     published: 'Published on website',
     status: 'Status',
@@ -471,7 +474,7 @@ export function AdminApp() {
         const exists = current.some((item) => item.car.id === saved.car.id);
         return exists ? current.map((item) => (item.car.id === saved.car.id ? saved : item)) : [...current, saved];
       });
-      setEditingCar(saved);
+      setEditingCar(null);
       setEditingIsNew(false);
       setMessage(t.saved);
       await loadAll();
@@ -485,10 +488,13 @@ export function AdminApp() {
   async function deleteCar(id: string) {
     if (!window.confirm(t.confirmDelete)) return;
     setLoading(true);
+    setError('');
+    setMessage('');
     try {
       await adminApi.deleteCar(id);
       setCars((current) => current.filter((item) => item.car.id !== id));
       setEditingCar(null);
+      setEditingIsNew(false);
       setMessage(t.deleted);
       await loadAll();
     } catch (caught) {
@@ -766,6 +772,10 @@ export function AdminApp() {
                 onChange={setEditingCar}
                 onSave={() => void saveCar()}
                 onDelete={() => void deleteCar(editingCar.car.id)}
+                onClose={() => {
+                  setEditingCar(null);
+                  setEditingIsNew(false);
+                }}
               />
             )}
           </section>
@@ -994,6 +1004,7 @@ function CarEditor({
   onChange,
   onSave,
   onDelete,
+  onClose,
 }: {
   item: AdminCar;
   isNew: boolean;
@@ -1003,6 +1014,7 @@ function CarEditor({
   onChange: (item: AdminCar) => void;
   onSave: () => void;
   onDelete: () => void;
+  onClose: () => void;
 }) {
   const car = item.car;
   const [specsText, setSpecsText] = useState(() => JSON.stringify(car.specs, null, 2));
@@ -1043,6 +1055,9 @@ function CarEditor({
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-lg font-bold">{isNew ? t.addCar : `${t.editCar}: ${lang === 'ar' ? car.nameAr : car.nameEn}`}</h3>
         <div className="flex gap-2">
+          <button type="button" onClick={onClose} className={secondaryButtonClass} aria-label={t.close}>
+            <X className="h-4 w-4" /> {t.close}
+          </button>
           {!isNew && (
             <button type="button" onClick={onDelete} className="flex items-center justify-center gap-2 rounded border border-error/30 bg-surface px-4 py-2.5 text-sm font-bold text-error">
               <Trash2 className="h-4 w-4" /> {t.delete}
