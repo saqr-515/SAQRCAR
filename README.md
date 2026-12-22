@@ -1,117 +1,75 @@
-# SAQR Cars | SAQR للسيارات 🚗
+# SAQR Cars | SAQR للسيارات
 
-A bilingual automotive showroom web application owned by **mohammad · SAQR**, built for **Palestine**. All displayed prices and monthly instalments are in **Israeli shekels (ILS / ₪)**; the existing numeric catalogue values were kept unchanged when the currency identity was corrected.
+A bilingual automotive showroom owned by **mohammad · SAQR** for **Palestine**. Prices and monthly instalments are in **Israeli shekels (ILS / ₪)**.
 
-The visual design, layout, colours, spacing and section order are intentionally preserved. Recent work focused on internal correctness, security, API integration and identity/data consistency.
+Production: https://saqrcar.netlify.app/
 
----
+The storefront design, layout, colours, spacing, and section order are preserved. The Dashboard and production API were added without redesigning the public website.
 
-## Key Features
+## Features
 
-- **Bilingual Arabic / English UI** with RTL/LTR switching.
-- **Dark and light mode** with persisted preference.
-- **Car catalogue** with search, filters and sorting.
-- **Car details modal** with gallery, grouped specifications and features.
-- **Booking and service request forms** connected to the backend API.
-- **Bundled catalogue fallback**: if the API is unavailable, the frontend keeps showing the same eight bundled cars instead of an empty page.
-- **About, Terms and Privacy modals** with keyboard Escape/focus handling.
-- **Palestine identity**: SAQR ownership, Palestinian branches/cities in the catalogue and forms, and ILS (₪) pricing.
+- Arabic/English storefront with RTL/LTR and dark/light mode.
+- Car catalogue with search, filters, sorting, details, gallery, specifications, and features.
+- Same-origin production API at `/api/*` through Netlify Functions.
+- PostgreSQL-backed cars, booking leads, service leads, notifications, admin sessions, audit log, and rate limits.
+- Protected Dashboard at `/admin` for overview, car management, lead status/notes, and notifications.
+- Booking/service reference numbers issued only after a lead is saved.
+- Bundled eight-car display fallback if the database is unavailable; lead writes fail clearly instead of pretending to save.
+- Optional webhook and/or Resend email alerts, with Dashboard notifications as the reliable record.
+- Customer phone OTP remains disabled until a real provider is configured.
 
----
+## Architecture
 
-## Tech Stack
+- Frontend: React 18, TypeScript, Vite, Tailwind CSS, Lucide React.
+- Production API: `netlify/functions/api.mts` with shared logic in `server/`.
+- Database: PostgreSQL through `DATABASE_URL` or `NETLIFY_DB_URL`.
+- Migrations/seed: `netlify/database/migrations/`.
+- Dashboard: `src/admin/`, served at `/admin` and intentionally not linked from the storefront.
+- Legacy Express/JSON code in `backend/` is a local prototype reference only, not the production API.
 
-### Frontend
+Production uses same-origin `/api/*` by default and never calls `localhost`. `VITE_API_URL` is only an explicit local-development override. The build checks the production bundle and fails if a localhost API endpoint is present.
 
-- React 18 + TypeScript
-- Vite
-- Tailwind CSS
-- Lucide React
-
-### Backend
-
-- Express + TypeScript
-- Zod validation
-- Helmet, explicit-origin CORS and rate limiting
-- JSON file store for development/prototype use
-- Optional Prisma/SQLite schema and seed prepared for a future database migration; Prisma is **not** the running production database yet
-
----
-
-## Running Locally
-
-### 1. Backend
+## Local checks
 
 ```bash
-cd backend
 npm install
-cp .env.example .env
-npm run dev
-```
-
-The API runs on `http://localhost:5000` by default.
-
-Useful backend commands:
-
-```bash
 npm run typecheck
-npm run build
-npm start
+npm run typecheck:server
 npm test
-```
-
-`npm start` runs the compiled `dist/server.js`. Run `npm run build` first.
-
-### 2. Frontend
-
-From the repository root:
-
-```bash
-npm install
-cp .env.example .env
-npm run dev
-```
-
-The frontend reads the API base URL from `VITE_API_URL`. If it is omitted, it uses `http://localhost:5000`. If the API cannot be reached, the bundled eight-car catalogue remains visible, while booking/service submissions show an error instead of a false success message.
-
-Frontend checks:
-
-```bash
-npm run typecheck
 npm run build
 ```
 
----
+`npm run build` includes the production bundle localhost check.
 
-## Environment and Security Notes
+## Configuration
 
-- Never commit a real `.env` file. Only `.env.example` files belong in Git.
-- `CORS_ORIGIN` must list explicit frontend origins, comma-separated. `*` is rejected because credentials are enabled.
-- Phone/OTP login is currently disabled: `POST /api/auth/login` validates the phone number and returns `501 OTP_NOT_CONFIGURED`. It does not create a user, send a code, or issue a JWT.
-- There is no fallback JWT secret. If a real OTP provider is integrated later, `JWT_SECRET` must be configured as a long random secret in the host environment.
-- The JSON database writer serializes updates and writes atomically, but it remains a development/prototype store. Use a real database before handling production customer data at scale.
+Server variables are set in Netlify, never committed:
 
----
+- `DATABASE_URL` or `NETLIFY_DB_URL`
+- Temporary Production setup only: `SAQRCAR_AUTO_MIGRATE=true` for one `/api/health` migration request, then remove it and redeploy
+- `ADMIN_USERNAME`
+- `ADMIN_PASSWORD_HASH`
+- `ADMIN_SESSION_SECRET`
+- Optional notification variables: `NOTIFICATION_WEBHOOK_URL`, `NOTIFICATION_WEBHOOK_SECRET`, `RESEND_API_KEY`, `NOTIFICATION_EMAIL_FROM`, `NOTIFICATION_EMAIL_TO`
 
-## Optional Prisma Path
-
-The Prisma schema and seed mirror the same eight-car SAQR catalogue and the booking/service payloads. They are prepared for a future migration and are not used by the running API today.
+Generate an admin password hash locally:
 
 ```bash
-cd backend
-npm run db:generate
-npm run db:push
-npm run db:seed
+npm run admin:hash
 ```
 
-These commands require `DATABASE_URL` and network access for Prisma engine installation during dependency setup.
+Apply migrations to an external PostgreSQL database from a shell, or use the temporary Production auto-migration flow documented in [docs/operations.md](docs/operations.md): set `SAQRCAR_AUTO_MIGRATE=true` in Production only, deploy, request `/api/health` once, verify `/api/cars`, then remove the flag and redeploy.
 
----
+```bash
+DATABASE_URL='postgresql://...' npm run db:apply
+```
+
+See [docs/operations.md](docs/operations.md) for database choices, Netlify Database credit considerations, Dashboard use, deployment, rollback, and known limits. The ordered implementation record is in [docs/implementation-plan.md](docs/implementation-plan.md).
 
 ## Ownership
 
-- **Owner / developer:** mohammad · SAQR
-- **Project:** SAQR Cars
-- **Country:** Palestine
-- **Currency:** Israeli shekel (ILS / ₪)
-- **Email:** `mohammeddebes71@gmail.com`
+- Owner / developer: mohammad · SAQR
+- Project: SAQR Cars
+- Country: Palestine
+- Currency: Israeli shekel (ILS / ₪)
+- Email: `mohammeddebes71@gmail.com`

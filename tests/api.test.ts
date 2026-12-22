@@ -1,0 +1,557 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { hashAdminPassword } from '../server/auth';
+import { handleApiRequest } from '../server/handler';
+import {
+  EXPECTED_SCHEMA,
+  TARGET_TABLES,
+  loadMigrationSql,
+  runAutoMigrationWithClient,
+  type MigrationClient,
+} from '../server/migration';
+import type {
+  AdminCar,
+  AdminNotification,
+  BookingLead,
+  CarStatus,
+  CreateBookingInput,
+  CreateServiceInput,
+  LeadStatus,
+  NotificationExternalStatus,
+  OverviewStats,
+  Repository,
+  ServiceLead,
+} from '../server/types';
+import { carsData } from '../src/data/cars';
+import type { Car } from '../src/types/car';
+
+class FakeRepository implements Repository {
+  cars: AdminCar[] = carsData.map((car) => ({
+    car: structuredClone(car),
+    status: 'available',
+    isPublished: true,
+    createdAt: '2026-12-22T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  }));
+  bookings: BookingLead[] = [];
+  services: ServiceLead[] = [];
+  notifications: AdminNotification[] = [];
+  sessions = new Map<string, { username: string; expiresAt: string }>();
+  rateCounts = new Map<string, number>();
+  audits: string[] = [];
+  autoMigrationCalls = 0;
+  autoMigrationShouldFail = false;
+
+  async healthCheck() {}
+  async runAutoMigration() {
+    this.autoMigrationCalls += 1;
+    if (this.autoMigrationShouldFail) throw new Error('database connection failed with a private detail');
+    return { status: 'applied' as const, renamedTables: 0, seededCars: true };
+  }
+  async listPublicCars(): Promise<Car[]> {
+    return this.cars.filter((item) => item.isPublished && item.status !== 'archived').map((item) => item.car);
+  }
+  async getPublicCar(id: string) {
+    return (await this.listPublicCars()).find((car) => car.id === id) ?? null;
+  }
+  private notification(type: 'booking' | 'service', entityId: string, reference: string): AdminNotification {
+    const item: AdminNotification = {
+      id: `notification-${this.notifications.length + 1}`,
+      type,
+      title: type === 'booking' ? 'طلب حجز جديد' : 'طلب خدمة جديد',
+      body: reference,
+      entityType: type,
+      entityId,
+      reference,
+      isRead: false,
+      externalStatus: 'pending',
+      externalError: null,
+      externalAttempts: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.notifications.push(item);
+    return item;
+  }
+  async createBooking(input: CreateBookingInput, reference: string) {
+    const car = this.cars.find((item) => item.car.id === input.carId);
+    if (!car || !car.isPublished || car.status === 'archived' || car.status === 'sold') {
+      const error = new Error('Selected car is not available for booking') as Error & { code?: string; status?: number };
+      error.code = 'CAR_NOT_AVAILABLE';
+      error.status = 409;
+      throw error;
+    }
+    const lead: BookingLead = {
+      id: `booking-${this.bookings.length + 1}`,
+      reference,
+      carId: input.carId,
+      carNameAr: car.car.nameAr,
+      carNameEn: car.car.nameEn,
+      fullName: input.fullName,
+      phone: input.phone,
+      email: input.email ?? null,
+      startDate: input.startDate ?? null,
+      endDate: input.endDate ?? null,
+      pickupLocation: input.pickupLocation,
+      notes: input.notes ?? null,
+      status: 'new',
+      adminNotes: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.bookings.push(lead);
+    return { lead, notification: this.notification('booking', lead.id, reference) };
+  }
+  async createService(input: CreateServiceInput, reference: string) {
+    const lead: ServiceLead = {
+      id: `service-${this.services.length + 1}`,
+      reference,
+      fullName: input.fullName,
+      phone: input.phone,
+      location: input.location,
+      actionType: input.actionType,
+      date: input.date ?? null,
+      notes: input.notes ?? null,
+      status: 'new',
+      adminNotes: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.services.push(lead);
+    return { lead, notification: this.notification('service', lead.id, reference) };
+  }
+  async updateNotificationDelivery(id: string, status: NotificationExternalStatus, error?: string | null) {
+    const item = this.notifications.find((notification) => notification.id === id);
+    if (item) {
+      item.externalStatus = status;
+      item.externalError = error ?? null;
+      item.externalAttempts += 1;
+    }
+  }
+  async consumeRateLimit(bucket: string, limit: number) {
+    const next = (this.rateCounts.get(bucket) ?? 0) + 1;
+    this.rateCounts.set(bucket, next);
+    return next <= limit;
+  }
+  async createAdminSession(username: string, tokenHash: string, expiresAt: Date) {
+    this.sessions.set(tokenHash, { username, expiresAt: expiresAt.toISOString() });
+  }
+  async findAdminSession(tokenHash: string) {
+    return this.sessions.get(tokenHash) ?? null;
+  }
+  async revokeAdminSession(tokenHash: string) {
+    this.sessions.delete(tokenHash);
+  }
+  async getOverview(): Promise<OverviewStats> {
+    return {
+      carsTotal: this.cars.length,
+      carsPublished: this.cars.filter((item) => item.isPublished && item.status !== 'archived').length,
+      carsAvailable: this.cars.filter((item) => item.isPublished && item.status === 'available').length,
+      bookingsTotal: this.bookings.length,
+      bookingsNew: this.bookings.filter((item) => item.status === 'new').length,
+      servicesTotal: this.services.length,
+      servicesNew: this.services.filter((item) => item.status === 'new').length,
+      unreadNotifications: this.notifications.filter((item) => !item.isRead).length,
+      recentBookings: this.bookings.slice(-5).reverse(),
+      recentServices: this.services.slice(-5).reverse(),
+    };
+  }
+  async listAdminCars() { return this.cars; }
+  async upsertAdminCar(car: Car, status: CarStatus, isPublished: boolean) {
+    const existing = this.cars.find((item) => item.car.id === car.id);
+    const saved: AdminCar = {
+      car,
+      status,
+      isPublished,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.cars = existing ? this.cars.map((item) => (item.car.id === car.id ? saved : item)) : [...this.cars, saved];
+    return saved;
+  }
+  async deleteAdminCar(id: string) {
+    const before = this.cars.length;
+    this.cars = this.cars.filter((item) => item.car.id !== id);
+    return this.cars.length !== before;
+  }
+  async listBookings(status?: LeadStatus) {
+    return status ? this.bookings.filter((item) => item.status === status) : this.bookings;
+  }
+  async updateBooking(id: string, status: LeadStatus, adminNotes?: string | null) {
+    const item = this.bookings.find((lead) => lead.id === id);
+    if (!item) return null;
+    item.status = status;
+    item.adminNotes = adminNotes ?? null;
+    return item;
+  }
+  async listServices(status?: LeadStatus) {
+    return status ? this.services.filter((item) => item.status === status) : this.services;
+  }
+  async updateService(id: string, status: LeadStatus, adminNotes?: string | null) {
+    const item = this.services.find((lead) => lead.id === id);
+    if (!item) return null;
+    item.status = status;
+    item.adminNotes = adminNotes ?? null;
+    return item;
+  }
+  async listNotifications(unreadOnly = false) {
+    return unreadOnly ? this.notifications.filter((item) => !item.isRead) : this.notifications;
+  }
+  async markNotificationRead(id: string) {
+    const item = this.notifications.find((notification) => notification.id === id);
+    if (!item) return false;
+    item.isRead = true;
+    return true;
+  }
+  async markAllNotificationsRead() {
+    const count = this.notifications.filter((item) => !item.isRead).length;
+    this.notifications.forEach((item) => { item.isRead = true; });
+    return count;
+  }
+  async writeAudit(_username: string, action: string) {
+    this.audits.push(action);
+  }
+}
+
+async function request(
+  repository: Repository | null,
+  env: NodeJS.ProcessEnv,
+  path: string,
+  init: RequestInit = {},
+  loadMigrationSqlOverride?: () => Promise<string>,
+) {
+  return handleApiRequest(new Request(`https://saqrcar.example${path}`, init), {
+    repository,
+    env,
+    loadMigrationSql: loadMigrationSqlOverride,
+    deliverNotification: async (repo, notification) => {
+      await repo.updateNotificationDelivery(notification.id, 'skipped', 'No external notification provider configured');
+    },
+  });
+}
+
+async function json(response: Response) {
+  return response.json() as Promise<any>;
+}
+
+test('production frontend defaults to same-origin API, not localhost', async () => {
+  const source = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8');
+  assert.match(source, /VITE_API_URL\?\.trim\(\) \|\| ''/);
+  assert.doesNotMatch(source, /localhost:5000/);
+});
+
+test('cars use fallback without database and lead writes fail closed', async () => {
+  const carsResponse = await request(null, {}, '/api/cars');
+  assert.equal(carsResponse.status, 200);
+  const carsPayload = await json(carsResponse);
+  assert.equal(carsPayload.data.length, 8);
+  assert.equal(carsPayload.meta.source, 'fallback');
+
+  const bookingResponse = await request(null, {}, '/api/bookings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      carId: 'car-1',
+      fullName: 'Test Customer',
+      phone: '0590000000',
+      pickupLocation: 'رام الله · الفرع الرئيسي',
+      website: '',
+    }),
+  });
+  assert.equal(bookingResponse.status, 503);
+  assert.equal((await json(bookingResponse)).code, 'DATABASE_NOT_CONFIGURED');
+});
+
+test('booking and service leads create references and dashboard notifications', async () => {
+  const repository = new FakeRepository();
+  const bookingResponse = await request(repository, {}, '/api/bookings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.10' },
+    body: JSON.stringify({
+      carId: 'car-1',
+      fullName: 'Test Customer',
+      phone: '0590000000',
+      pickupLocation: 'رام الله · الفرع الرئيسي',
+      website: '',
+    }),
+  });
+  assert.equal(bookingResponse.status, 201);
+  const bookingPayload = await json(bookingResponse);
+  assert.match(bookingPayload.data.reference, /^SAQR-B-\d{8}-[A-F0-9]{6}$/);
+  assert.equal(repository.bookings.length, 1);
+  assert.equal(repository.notifications.length, 1);
+  assert.equal(repository.notifications[0].externalStatus, 'skipped');
+
+  const serviceResponse = await request(repository, {}, '/api/services/inquire', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.11' },
+    body: JSON.stringify({
+      fullName: 'Test Customer',
+      phone: '0590000000',
+      location: 'غزة · فرع الجلاء',
+      actionType: 'test-drive',
+      website: '',
+    }),
+  });
+  assert.equal(serviceResponse.status, 201);
+  assert.match((await json(serviceResponse)).data.reference, /^SAQR-S-\d{8}-[A-F0-9]{6}$/);
+  assert.equal(repository.services.length, 1);
+  assert.equal(repository.notifications.length, 2);
+});
+
+test('validation and honeypot reject invalid public leads', async () => {
+  const repository = new FakeRepository();
+  const response = await request(repository, {}, '/api/bookings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      carId: 'car-1',
+      fullName: 'T',
+      phone: '123',
+      pickupLocation: 'Ramallah',
+      website: 'spam',
+    }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal(repository.bookings.length, 0);
+});
+
+test('admin auth protects dashboard and supports CRUD, lead updates, notifications, logout', async () => {
+  const repository = new FakeRepository();
+  const password = 'test-admin-password-123';
+  const env = {
+    ADMIN_USERNAME: 'saqr-admin',
+    ADMIN_PASSWORD_HASH: await hashAdminPassword(password),
+    ADMIN_SESSION_SECRET: 'test-session-secret-with-at-least-32-characters',
+  };
+
+  const unauthorized = await request(repository, env, '/api/admin/overview');
+  assert.equal(unauthorized.status, 401);
+
+  const wrong = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.20' },
+    body: JSON.stringify({ username: 'saqr-admin', password: 'wrong-password' }),
+  });
+  assert.equal(wrong.status, 401);
+
+  const login = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.20' },
+    body: JSON.stringify({ username: 'saqr-admin', password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  assert.match(login.headers.get('set-cookie') ?? '', /HttpOnly/);
+  assert.match(login.headers.get('set-cookie') ?? '', /Secure/);
+  assert.match(login.headers.get('set-cookie') ?? '', /SameSite=Strict/);
+
+  const authHeaders = { cookie, 'x-saqrcar-admin': '1', 'content-type': 'application/json' };
+  const overview = await request(repository, env, '/api/admin/overview', { headers: { cookie } });
+  assert.equal(overview.status, 200);
+  assert.equal((await json(overview)).data.carsTotal, 8);
+
+  const edited = structuredClone(repository.cars[0]);
+  edited.car.price = 139000;
+  const updateCar = await request(repository, env, '/api/admin/cars/car-1', {
+    method: 'PUT',
+    headers: authHeaders,
+    body: JSON.stringify({ car: edited.car, status: 'reserved', isPublished: true }),
+  });
+  assert.equal(updateCar.status, 200);
+  assert.equal(repository.cars[0].car.price, 139000);
+  assert.equal(repository.cars[0].status, 'reserved');
+
+  const booking = await request(repository, env, '/api/bookings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.21' },
+    body: JSON.stringify({
+      carId: 'car-2',
+      fullName: 'Lead Customer',
+      phone: '0591111111',
+      pickupLocation: 'غزة · فرع الجلاء',
+      website: '',
+    }),
+  });
+  assert.equal(booking.status, 201);
+  const bookingId = repository.bookings[0].id;
+  const updateLead = await request(repository, env, `/api/admin/bookings/${bookingId}`, {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({ status: 'contacted', adminNotes: 'Called customer' }),
+  });
+  assert.equal(updateLead.status, 200);
+  assert.equal(repository.bookings[0].status, 'contacted');
+
+  const notifications = await request(repository, env, '/api/admin/notifications', { headers: { cookie } });
+  assert.equal(notifications.status, 200);
+  assert.equal((await json(notifications)).data.length, 1);
+  const markRead = await request(repository, env, `/api/admin/notifications/${repository.notifications[0].id}/read`, {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({}),
+  });
+  assert.equal(markRead.status, 200);
+  assert.equal(repository.notifications[0].isRead, true);
+
+  const csrfBlocked = await request(repository, env, '/api/admin/cars/car-8', {
+    method: 'DELETE',
+    headers: { cookie },
+  });
+  assert.equal(csrfBlocked.status, 403);
+
+  const deleteCar = await request(repository, env, '/api/admin/cars/car-8', {
+    method: 'DELETE',
+    headers: authHeaders,
+  });
+  assert.equal(deleteCar.status, 200);
+  assert.equal(repository.cars.length, 7);
+
+  const logout = await request(repository, env, '/api/admin/logout', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({}),
+  });
+  assert.equal(logout.status, 200);
+  const afterLogout = await request(repository, env, '/api/admin/me', { headers: { cookie } });
+  assert.equal(afterLogout.status, 401);
+});
+
+test('customer phone OTP remains explicitly disabled', async () => {
+  const response = await request(new FakeRepository(), {}, '/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone: '0590000000' }),
+  });
+  assert.equal(response.status, 501);
+  assert.equal((await json(response)).code, 'OTP_NOT_CONFIGURED');
+});
+
+
+class FakeMigrationClient implements MigrationClient {
+  columns = new Map<string, Record<string, string>>();
+  queries: string[] = [];
+  renamed: string[] = [];
+  appliedSql: string[] = [];
+
+  constructor(initial: Record<string, Record<string, string>>) {
+    for (const [table, columns] of Object.entries(initial)) this.columns.set(table, { ...columns });
+  }
+
+  async query(text: string) {
+    this.queries.push(text);
+    if (text.includes('information_schema.columns')) {
+      const rows: Array<Record<string, unknown>> = [];
+      for (const [table, columns] of this.columns) {
+        for (const [column, type] of Object.entries(columns)) {
+          rows.push({ table_name: table, column_name: column, data_type: type });
+        }
+      }
+      return { rows };
+    }
+    const rename = text.match(/alter table public\."([^"]+)" rename to "([^"]+)"/);
+    if (rename) {
+      const [, from, to] = rename;
+      const columns = this.columns.get(from);
+      assert.ok(columns);
+      this.columns.delete(from);
+      this.columns.set(to, columns);
+      this.renamed.push(`${from}->${to}`);
+      return { rows: [] };
+    }
+    if (text.includes('create table if not exists cars')) {
+      this.appliedSql.push(text);
+      for (const table of TARGET_TABLES) this.columns.set(table, { ...EXPECTED_SCHEMA[table] });
+      return { rows: [] };
+    }
+    return { rows: [] };
+  }
+}
+
+test('auto-migration is disabled unless the explicit environment flag is true', async () => {
+  const repository = new FakeRepository();
+  let loaderCalls = 0;
+  const response = await request(
+    repository,
+    { DATABASE_URL: 'postgresql://private-user:private-password@example.invalid/db' },
+    '/api/health',
+    {},
+    async () => {
+      loaderCalls += 1;
+      return loadMigrationSql();
+    },
+  );
+  assert.equal(response.status, 200);
+  const payload = await json(response);
+  assert.equal(payload.data.migration, 'disabled');
+  assert.equal(repository.autoMigrationCalls, 0);
+  assert.equal(loaderCalls, 0);
+  assert.doesNotMatch(JSON.stringify(payload), /private-user|private-password|DATABASE_URL/);
+});
+
+test('auto-migration health response reports status without exposing secrets', async () => {
+  const repository = new FakeRepository();
+  const env = {
+    SAQRCAR_AUTO_MIGRATE: 'true',
+    DATABASE_URL: 'postgresql://private-user:private-password@example.invalid/db',
+    ADMIN_SESSION_SECRET: 'private-session-secret-value-with-enough-length',
+  };
+  const response = await request(repository, env, '/api/health', {}, loadMigrationSql);
+  assert.equal(response.status, 200);
+  const payload = await json(response);
+  assert.equal(payload.data.migration, 'applied');
+  assert.equal(repository.autoMigrationCalls, 1);
+  assert.doesNotMatch(JSON.stringify(payload), /private-user|private-password|private-session-secret|DATABASE_URL/);
+
+  repository.autoMigrationShouldFail = true;
+  const failed = await request(repository, env, '/api/health', {}, loadMigrationSql);
+  assert.equal(failed.status, 503);
+  const failedPayload = await json(failed);
+  assert.equal(failedPayload.data.migration, 'failed');
+  assert.doesNotMatch(JSON.stringify(failedPayload), /private-user|private-password|private-session-secret|private detail/);
+});
+
+test('auto-migration preserves mismatched tables, applies the stored migration, and is idempotent', async () => {
+  const migrationSql = await loadMigrationSql();
+  const client = new FakeMigrationClient({
+    cars: { id: 'text', monthly: 'numeric', payload: 'jsonb' },
+    bookings: { ...EXPECTED_SCHEMA.bookings },
+    legacy_setup_cars: { id: 'text' },
+  });
+
+  const first = await runAutoMigrationWithClient(client, migrationSql);
+  assert.equal(first.status, 'applied');
+  assert.equal(first.renamedTables, 2);
+  assert.equal(first.seededCars, true);
+  assert.equal(client.renamed.length, 2);
+  assert.ok(client.renamed.every((name) => name.includes('legacy_auto_migrate_')));
+  assert.equal(client.appliedSql.length, 1);
+  assert.equal(client.appliedSql[0], migrationSql);
+  assert.match(client.appliedSql[0], /'car-1'.*138000, 1850/);
+  assert.match(client.appliedSql[0], /'car-2'.*545000, 7200/);
+  assert.ok(client.columns.has('legacy_setup_cars'));
+  assert.ok(client.queries.some((query) => query.includes('pg_advisory_xact_lock')));
+
+  const second = await runAutoMigrationWithClient(client, migrationSql);
+  assert.equal(second.status, 'already_current');
+  assert.equal(second.renamedTables, 0);
+  assert.equal(second.seededCars, false);
+  assert.equal(client.renamed.length, 2);
+  assert.equal(client.appliedSql.length, 1);
+});
+
+test('auto-migration does not re-seed cars when only a non-car table is missing', async () => {
+  const migrationSql = await loadMigrationSql();
+  const initial = Object.fromEntries(
+    TARGET_TABLES.filter((table) => table !== 'notifications').map((table) => [table, { ...EXPECTED_SCHEMA[table] }]),
+  );
+  const client = new FakeMigrationClient(initial);
+  const result = await runAutoMigrationWithClient(client, migrationSql);
+  assert.equal(result.status, 'applied');
+  assert.equal(result.renamedTables, 0);
+  assert.equal(result.seededCars, false);
+  assert.equal(client.appliedSql.length, 1);
+  assert.doesNotMatch(client.appliedSql[0], /insert into cars/i);
+});

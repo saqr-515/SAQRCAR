@@ -5,7 +5,7 @@ import { CarCard } from './CarCard';
 import { CategoryFilter } from './CategoryFilter';
 import { SlidersHorizontal, RotateCcw, X, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { fetchCars } from '../../services/api';
+import { fetchCarsWithSource } from '../../services/api';
 
 interface CarsGridProps {
   onSelectCar: (car: Car) => void;
@@ -32,9 +32,12 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
   useEffect(() => {
     let cancelled = false;
 
-    fetchCars()
-      .then((apiCars) => {
-        if (!cancelled && Array.isArray(apiCars) && apiCars.length > 0) {
+    fetchCarsWithSource()
+      .then(({ cars: apiCars, source }) => {
+        // A database response is authoritative, including an intentionally
+        // empty published catalogue. Fallback data only replaces the bundled
+        // catalogue when it contains cars.
+        if (!cancelled && (source === 'database' || apiCars.length > 0)) {
           setCars(apiCars);
         }
       })

@@ -1,0 +1,362 @@
+import { randomBytes } from 'node:crypto';
+import { carsData } from '../src/data/cars';
+import {
+  ADMIN_COOKIE_NAME,
+  clearSessionCookie,
+  createSessionToken,
+  hashRateLimitBucket,
+  hashSessionToken,
+  isValidSessionToken,
+  readCookie,
+  safeEqual,
+  sessionCookie,
+  verifyAdminPassword,
+} from './auth';
+import { autoMigrateEnabled, loadMigrationSql } from './migration';
+import { deliverExternalNotification } from './notifications';
+import { createRepository } from './repository';
+import type { Repository } from './types';
+import {
+  adminCarSchema,
+  adminLoginSchema,
+  bookingSchema,
+  leadStatusSchema,
+  leadUpdateSchema,
+  phoneLoginSchema,
+  serviceInquirySchema,
+  validationErrors,
+} from './validation';
+
+const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
+const MAX_BODY_BYTES = 128 * 1024;
+
+export interface HandlerDependencies {
+  repository?: Repository | null;
+  env?: NodeJS.ProcessEnv;
+  deliverNotification?: typeof deliverExternalNotification;
+  loadMigrationSql?: () => Promise<string>;
+}
+
+function json(status: number, payload: Record<string, unknown>, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...headers,
+    },
+  });
+}
+
+function success(status: number, data: unknown, meta?: Record<string, unknown>, headers?: Record<string, string>): Response {
+  return json(status, { success: true, data, ...(meta ? { meta } : {}) }, headers);
+}
+
+function failure(status: number, code: string, message: string, errors?: unknown): Response {
+  return json(status, { success: false, code, message, ...(errors ? { errors } : {}) });
+}
+
+async function readJson(request: Request): Promise<unknown> {
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+    const error = new Error('Request body is too large') as Error & { status?: number; code?: string };
+    error.status = 413;
+    error.code = 'BODY_TOO_LARGE';
+    throw error;
+  }
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    const error = new Error('Request body must be valid JSON') as Error & { status?: number; code?: string };
+    error.status = 400;
+    error.code = 'INVALID_JSON';
+    throw error;
+  }
+}
+
+function reference(prefix: 'B' | 'S'): string {
+  const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+  return `SAQR-${prefix}-${date}-${randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+function clientBucket(request: Request, scope: string): string {
+  const forwarded = request.headers.get('x-nf-client-connection-ip') || request.headers.get('x-forwarded-for') || 'unknown';
+  const ip = forwarded.split(',')[0].trim();
+  return hashRateLimitBucket(`${scope}:${ip}`);
+}
+
+function adminConfig(env: NodeJS.ProcessEnv) {
+  const username = env.ADMIN_USERNAME?.trim();
+  const passwordHash = env.ADMIN_PASSWORD_HASH?.trim();
+  const sessionSecret = env.ADMIN_SESSION_SECRET?.trim();
+  if (!username || !passwordHash || !sessionSecret || sessionSecret.length < 32) return null;
+  return { username, passwordHash, sessionSecret };
+}
+
+async function requireAdmin(
+  request: Request,
+  repository: Repository,
+  env: NodeJS.ProcessEnv,
+): Promise<{ username: string; tokenHash: string } | Response> {
+  const config = adminConfig(env);
+  if (!config) return failure(503, 'ADMIN_NOT_CONFIGURED', 'Admin access is not configured yet');
+  const token = readCookie(request, ADMIN_COOKIE_NAME);
+  if (!token || !isValidSessionToken(token, config.sessionSecret)) {
+    return failure(401, 'ADMIN_UNAUTHORIZED', 'Admin login required');
+  }
+  const tokenHash = hashSessionToken(token);
+  const session = await repository.findAdminSession(tokenHash);
+  if (!session) return failure(401, 'ADMIN_UNAUTHORIZED', 'Admin session expired');
+  if (request.method !== 'GET' && request.headers.get('x-saqrcar-admin') !== '1') {
+    return failure(403, 'ADMIN_CSRF_CHECK_FAILED', 'Missing admin request header');
+  }
+  return { username: session.username, tokenHash };
+}
+
+function databaseRequired(): Response {
+  return failure(
+    503,
+    'DATABASE_NOT_CONFIGURED',
+    'قاعدة البيانات غير مهيأة بعد، لذلك لم يتم حفظ الطلب. / Database is not configured yet, so the request was not saved.',
+  );
+}
+
+export async function handleApiRequest(request: Request, dependencies: HandlerDependencies = {}): Promise<Response> {
+  const env = dependencies.env ?? process.env;
+  const repository = dependencies.repository === undefined ? createRepository(env) : dependencies.repository;
+  const deliver = dependencies.deliverNotification ?? deliverExternalNotification;
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method.toUpperCase();
+
+  try {
+    if (path === '/api/health' && method === 'GET') {
+      let database: 'not_configured' | 'connected' | 'unreachable' = repository ? 'unreachable' : 'not_configured';
+      let migration: 'disabled' | 'not_configured' | 'applied' | 'already_current' | 'failed' =
+        autoMigrateEnabled(env) ? (repository ? 'failed' : 'not_configured') : 'disabled';
+
+      if (repository && autoMigrateEnabled(env)) {
+        try {
+          const migrationSql = await (dependencies.loadMigrationSql ?? loadMigrationSql)();
+          const result = await repository.runAutoMigration(migrationSql);
+          migration = result.status;
+        } catch {
+          migration = 'failed';
+        }
+      }
+
+      if (repository) {
+        try {
+          await repository.healthCheck();
+          database = 'connected';
+        } catch {
+          database = 'unreachable';
+        }
+      }
+
+      const migrationFailed = migration === 'failed';
+      return success(migrationFailed ? 503 : 200, {
+        status: migrationFailed ? 'degraded' : 'ok',
+        service: 'SAQRCAR API',
+        database,
+        migration,
+        adminConfigured: Boolean(adminConfig(env)),
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (path === '/api/cars' && method === 'GET') {
+      if (repository) {
+        try {
+          const cars = await repository.listPublicCars();
+          return success(200, cars, { source: 'database' });
+        } catch {
+          // Display fallback only; lead writes still fail closed below.
+        }
+      }
+      return success(200, carsData, { source: 'fallback' });
+    }
+
+    const publicCarMatch = path.match(/^\/api\/cars\/([^/]+)$/);
+    if (publicCarMatch && method === 'GET') {
+      const id = decodeURIComponent(publicCarMatch[1]);
+      if (repository) {
+        try {
+          const car = await repository.getPublicCar(id);
+          if (car) return success(200, car, { source: 'database' });
+        } catch {
+          // Fall through to bundled catalogue.
+        }
+      }
+      const fallback = carsData.find((car) => car.id === id);
+      return fallback
+        ? success(200, fallback, { source: 'fallback' })
+        : failure(404, 'CAR_NOT_FOUND', 'Car not found');
+    }
+
+    if (path === '/api/bookings' && method === 'POST') {
+      if (!repository) return databaseRequired();
+      const parsed = bookingSchema.safeParse(await readJson(request));
+      if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+      const allowed = await repository.consumeRateLimit(clientBucket(request, 'booking'), 10, 15 * 60);
+      if (!allowed) return failure(429, 'RATE_LIMITED', 'Too many requests. Please try again later.');
+      const { website: _website, ...input } = parsed.data;
+      const result = await repository.createBooking(input, reference('B'));
+      await deliver(repository, result.notification, env).catch(() => undefined);
+      return success(201, { reference: result.lead.reference, status: result.lead.status, lead: result.lead });
+    }
+
+    if (path === '/api/services/inquire' && method === 'POST') {
+      if (!repository) return databaseRequired();
+      const parsed = serviceInquirySchema.safeParse(await readJson(request));
+      if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+      const allowed = await repository.consumeRateLimit(clientBucket(request, 'service'), 10, 15 * 60);
+      if (!allowed) return failure(429, 'RATE_LIMITED', 'Too many requests. Please try again later.');
+      const { website: _website, ...input } = parsed.data;
+      const result = await repository.createService(input, reference('S'));
+      await deliver(repository, result.notification, env).catch(() => undefined);
+      return success(201, { reference: result.lead.reference, status: result.lead.status, lead: result.lead });
+    }
+
+    if (path === '/api/auth/login' && method === 'POST') {
+      const parsed = phoneLoginSchema.safeParse(await readJson(request));
+      if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+      return failure(501, 'OTP_NOT_CONFIGURED', 'Phone login is not configured yet');
+    }
+
+    if (path === '/api/admin/login' && method === 'POST') {
+      if (!repository) return databaseRequired();
+      const config = adminConfig(env);
+      if (!config) return failure(503, 'ADMIN_NOT_CONFIGURED', 'Admin access is not configured yet');
+      const parsed = adminLoginSchema.safeParse(await readJson(request));
+      if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+      const allowed = await repository.consumeRateLimit(clientBucket(request, 'admin-login'), 8, 15 * 60);
+      if (!allowed) return failure(429, 'RATE_LIMITED', 'Too many login attempts. Please try again later.');
+      const usernameMatches = safeEqual(parsed.data.username, config.username);
+      const passwordMatches = await verifyAdminPassword(parsed.data.password, config.passwordHash);
+      if (!usernameMatches || !passwordMatches) {
+        return failure(401, 'ADMIN_INVALID_CREDENTIALS', 'Invalid admin username or password');
+      }
+      const { token, tokenHash } = createSessionToken(config.sessionSecret);
+      const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
+      await repository.createAdminSession(config.username, tokenHash, expiresAt);
+      await repository.writeAudit(config.username, 'admin.login').catch(() => undefined);
+      return success(
+        200,
+        { username: config.username, expiresAt: expiresAt.toISOString() },
+        undefined,
+        { 'set-cookie': sessionCookie(token, request, SESSION_MAX_AGE_SECONDS) },
+      );
+    }
+
+    if (path.startsWith('/api/admin/')) {
+      if (!repository) return databaseRequired();
+      const admin = await requireAdmin(request, repository, env);
+      if (admin instanceof Response) return admin;
+
+      if (path === '/api/admin/logout' && method === 'POST') {
+        await repository.revokeAdminSession(admin.tokenHash);
+        await repository.writeAudit(admin.username, 'admin.logout').catch(() => undefined);
+        return success(200, { loggedOut: true }, undefined, { 'set-cookie': clearSessionCookie(request) });
+      }
+
+      if (path === '/api/admin/me' && method === 'GET') {
+        return success(200, { username: admin.username });
+      }
+
+      if (path === '/api/admin/overview' && method === 'GET') {
+        return success(200, await repository.getOverview());
+      }
+
+      if (path === '/api/admin/cars' && method === 'GET') {
+        return success(200, await repository.listAdminCars());
+      }
+
+      if (path === '/api/admin/cars' && method === 'POST') {
+        const parsed = adminCarSchema.safeParse(await readJson(request));
+        if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+        const saved = await repository.upsertAdminCar(parsed.data.car, parsed.data.status, parsed.data.isPublished);
+        await repository.writeAudit(admin.username, 'car.upsert', 'car', saved.car.id, { status: saved.status, isPublished: saved.isPublished });
+        return success(201, saved);
+      }
+
+      const adminCarMatch = path.match(/^\/api\/admin\/cars\/([^/]+)$/);
+      if (adminCarMatch && method === 'PUT') {
+        const id = decodeURIComponent(adminCarMatch[1]);
+        const parsed = adminCarSchema.safeParse(await readJson(request));
+        if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+        if (parsed.data.car.id !== id) return failure(400, 'CAR_ID_MISMATCH', 'Car ID in URL and body must match');
+        const saved = await repository.upsertAdminCar(parsed.data.car, parsed.data.status, parsed.data.isPublished);
+        await repository.writeAudit(admin.username, 'car.upsert', 'car', saved.car.id, { status: saved.status, isPublished: saved.isPublished });
+        return success(200, saved);
+      }
+
+      if (adminCarMatch && method === 'DELETE') {
+        const id = decodeURIComponent(adminCarMatch[1]);
+        const deleted = await repository.deleteAdminCar(id);
+        if (!deleted) return failure(404, 'CAR_NOT_FOUND', 'Car not found');
+        await repository.writeAudit(admin.username, 'car.delete', 'car', id);
+        return success(200, { deleted: true, id });
+      }
+
+      if (path === '/api/admin/bookings' && method === 'GET') {
+        const rawStatus = url.searchParams.get('status');
+        const parsedStatus = rawStatus ? leadStatusSchema.safeParse(rawStatus) : null;
+        if (parsedStatus && !parsedStatus.success) return failure(400, 'VALIDATION_ERROR', 'Invalid lead status');
+        return success(200, await repository.listBookings(parsedStatus?.data));
+      }
+
+      const bookingMatch = path.match(/^\/api\/admin\/bookings\/([^/]+)$/);
+      if (bookingMatch && method === 'PATCH') {
+        const parsed = leadUpdateSchema.safeParse(await readJson(request));
+        if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+        const updated = await repository.updateBooking(decodeURIComponent(bookingMatch[1]), parsed.data.status, parsed.data.adminNotes);
+        if (!updated) return failure(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+        await repository.writeAudit(admin.username, 'booking.update', 'booking', updated.id, { status: updated.status });
+        return success(200, updated);
+      }
+
+      if (path === '/api/admin/services' && method === 'GET') {
+        const rawStatus = url.searchParams.get('status');
+        const parsedStatus = rawStatus ? leadStatusSchema.safeParse(rawStatus) : null;
+        if (parsedStatus && !parsedStatus.success) return failure(400, 'VALIDATION_ERROR', 'Invalid lead status');
+        return success(200, await repository.listServices(parsedStatus?.data));
+      }
+
+      const serviceMatch = path.match(/^\/api\/admin\/services\/([^/]+)$/);
+      if (serviceMatch && method === 'PATCH') {
+        const parsed = leadUpdateSchema.safeParse(await readJson(request));
+        if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+        const updated = await repository.updateService(decodeURIComponent(serviceMatch[1]), parsed.data.status, parsed.data.adminNotes);
+        if (!updated) return failure(404, 'SERVICE_NOT_FOUND', 'Service request not found');
+        await repository.writeAudit(admin.username, 'service.update', 'service_request', updated.id, { status: updated.status });
+        return success(200, updated);
+      }
+
+      if (path === '/api/admin/notifications' && method === 'GET') {
+        return success(200, await repository.listNotifications(url.searchParams.get('unread') === 'true'));
+      }
+
+      if (path === '/api/admin/notifications/read-all' && method === 'POST') {
+        const updated = await repository.markAllNotificationsRead();
+        return success(200, { updated });
+      }
+
+      const notificationMatch = path.match(/^\/api\/admin\/notifications\/([^/]+)\/read$/);
+      if (notificationMatch && method === 'PATCH') {
+        const updated = await repository.markNotificationRead(decodeURIComponent(notificationMatch[1]));
+        if (!updated) return failure(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found');
+        return success(200, { updated: true });
+      }
+    }
+
+    return failure(404, 'NOT_FOUND', 'API route not found');
+  } catch (error) {
+    const known = error as Error & { status?: number; code?: string };
+    if (known.status && known.code) return failure(known.status, known.code, known.message);
+    console.error('SAQRCAR API error', error instanceof Error ? error.message : 'Unknown error');
+    return failure(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again later.');
+  }
+}

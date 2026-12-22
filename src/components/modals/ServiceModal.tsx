@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
-import { createServiceInquiry } from '../../services/api';
+import { ApiError, createServiceInquiry } from '../../services/api';
 
 interface ServiceModalProps {
   actionType: 'test-drive' | 'quote' | 'showroom' | 'maintenance' | 'financing' | null;
@@ -23,6 +23,7 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [reference, setReference] = useState('');
 
   if (!actionType) return null;
 
@@ -32,23 +33,26 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
     setErrorMessage('');
 
     try {
-      await createServiceInquiry({
+      const result = await createServiceInquiry({
         fullName: formData.fullName.trim(),
         phone: formData.phone.trim(),
         location: formData.location,
         actionType,
         notes: formData.notes.trim() || undefined
       });
+      setReference(result.reference);
       setIsSubmitted(true);
       setTimeout(() => {
         onClose();
         setIsSubmitted(false);
-      }, 2000);
-    } catch {
+        setReference('');
+      }, 5000);
+    } catch (error) {
+      const databaseMissing = error instanceof ApiError && error.code === 'DATABASE_NOT_CONFIGURED';
       setErrorMessage(
-        lang === 'ar'
-          ? 'تعذّر إرسال الطلب. تأكد من تشغيل الخادم وحاول مرة أخرى.'
-          : 'Could not send the request. Check that the server is running and try again.'
+        databaseMissing
+          ? (lang === 'ar' ? 'قاعدة البيانات غير مهيأة بعد، لذلك لم يتم حفظ الطلب.' : 'The database is not configured yet, so the request was not saved.')
+          : (lang === 'ar' ? 'تعذّر إرسال الطلب. حاول مرة أخرى.' : 'Could not send the request. Please try again.')
       );
     } finally {
       setIsSubmitting(false);
@@ -87,6 +91,9 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
             <p className="text-xs text-text-muted leading-relaxed">
               {t('serviceSuccessDesc')}
             </p>
+            {reference && (
+              <p className="text-xs font-bold text-text" dir="ltr">{reference}</p>
+            )}
           </div>
         ) : (
           <div>

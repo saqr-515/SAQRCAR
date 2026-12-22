@@ -1,18 +1,23 @@
 import { BookingRequest, Car, ServiceInquiryRequest } from '../types/car';
 
-const DEFAULT_API_URL = 'http://localhost:5000';
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 12000;
 
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_URL?.trim() || DEFAULT_API_URL
-).replace(/\/+$/, '');
+// Production uses the same Netlify origin (/api/* Function). VITE_API_URL is
+// only an explicit local-development override.
+export const API_BASE_URL = (import.meta.env.VITE_API_URL?.trim() || '').replace(/\/+$/, '');
 
 interface ApiResponse<T> {
   success: boolean;
   data?: T;
   message?: string;
   code?: string;
-  errors?: Array<{ message?: string }>;
+  errors?: Array<{ field?: string; message?: string }>;
+  meta?: Record<string, unknown>;
+}
+
+export interface LeadCreatedResponse {
+  reference: string;
+  status: string;
 }
 
 export class ApiError extends Error {
@@ -27,19 +32,20 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
+      credentials: 'same-origin',
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers
-      }
+        ...init?.headers,
+      },
     });
 
     const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
@@ -48,7 +54,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new ApiError(
         validationMessage || payload?.message || 'Request failed',
         response.status,
-        payload?.code
+        payload?.code,
       );
     }
 
@@ -62,30 +68,46 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function fetchCars(): Promise<Car[]> {
-  return request<Car[]>('/api/cars');
+  return apiRequest<Car[]>('/api/cars');
 }
 
-export function createBooking(payload: BookingRequest): Promise<unknown> {
-  return request('/api/bookings', {
+export async function fetchCarsWithSource(): Promise<{ cars: Car[]; source: 'database' | 'fallback' }> {
+  const response = await fetch(`${API_BASE_URL}/api/cars`, {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  });
+  const payload = (await response.json().catch(() => null)) as ApiResponse<Car[]> | null;
+  if (!response.ok || !payload?.success || !Array.isArray(payload.data)) {
+    throw new ApiError(payload?.message || 'Request failed', response.status, payload?.code);
+  }
+  return {
+    cars: payload.data,
+    source: payload.meta?.source === 'database' ? 'database' : 'fallback',
+  };
+}
+
+export function createBooking(payload: BookingRequest): Promise<LeadCreatedResponse> {
+  return apiRequest<LeadCreatedResponse>('/api/bookings', {
     method: 'POST',
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, website: '' }),
   });
 }
 
-export function createServiceInquiry(payload: ServiceInquiryRequest): Promise<unknown> {
-  return request('/api/services/inquire', {
+export function createServiceInquiry(payload: ServiceInquiryRequest): Promise<LeadCreatedResponse> {
+  return apiRequest<LeadCreatedResponse>('/api/services/inquire', {
     method: 'POST',
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, website: '' }),
   });
 }
 
 /**
- * Phone login intentionally remains unavailable until a real OTP provider is
- * configured. The backend returns 501 instead of pretending a code was sent.
+ * Customer phone login intentionally remains unavailable until a real OTP
+ * provider is configured. The API returns 501 instead of pretending a code
+ * was sent. This is separate from the protected /admin Dashboard login.
  */
 export function requestPhoneLogin(phone: string): Promise<unknown> {
-  return request('/api/auth/login', {
+  return apiRequest('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ phone })
+    body: JSON.stringify({ phone }),
   });
 }

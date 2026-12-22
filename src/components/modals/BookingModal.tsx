@@ -3,7 +3,7 @@ import { Car } from '../../types/car';
 import { X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
-import { createBooking } from '../../services/api';
+import { ApiError, createBooking } from '../../services/api';
 
 interface BookingModalProps {
   car: Car | null;
@@ -25,6 +25,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [reference, setReference] = useState('');
 
   if (!car) return null;
 
@@ -36,23 +37,26 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
     setErrorMessage('');
 
     try {
-      await createBooking({
+      const result = await createBooking({
         carId: car.id,
         fullName: formData.fullName.trim(),
         phone: formData.phone.trim(),
         pickupLocation: formData.pickupLocation,
         notes: formData.notes.trim() || undefined
       });
+      setReference(result.reference);
       setIsSubmitted(true);
       setTimeout(() => {
         onSuccess();
         setIsSubmitted(false);
-      }, 2000);
-    } catch {
+        setReference('');
+      }, 5000);
+    } catch (error) {
+      const databaseMissing = error instanceof ApiError && error.code === 'DATABASE_NOT_CONFIGURED';
       setErrorMessage(
-        lang === 'ar'
-          ? 'تعذّر إرسال طلب الحجز. تأكد من تشغيل الخادم وحاول مرة أخرى.'
-          : 'Could not send the booking request. Check that the server is running and try again.'
+        databaseMissing
+          ? (lang === 'ar' ? 'قاعدة البيانات غير مهيأة بعد، لذلك لم يتم حفظ طلب الحجز.' : 'The database is not configured yet, so the booking request was not saved.')
+          : (lang === 'ar' ? 'تعذّر إرسال طلب الحجز. حاول مرة أخرى.' : 'Could not send the booking request. Please try again.')
       );
     } finally {
       setIsSubmitting(false);
@@ -82,6 +86,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({ car, onClose, onSucc
             <p className="text-xs text-text-muted max-w-sm mx-auto leading-relaxed">
               {t('bookingSuccessDesc')}
             </p>
+            {reference && (
+              <p className="text-xs font-bold text-text" dir="ltr">{reference}</p>
+            )}
           </div>
         ) : (
           <div>

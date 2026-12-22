@@ -4,6 +4,7 @@ dist/
 *.local
 .idea/
 coverage/
+.netlify/
 
 # Real environment files must never be committed. Examples are safe.
 .env
