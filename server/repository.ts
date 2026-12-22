@@ -1,5 +1,6 @@
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 import type { Car } from '../src/types/car';
+import { runAutoMigrationWithClient, type AutoMigrationResult } from './migration';
 import type {
   AdminCar,
   AdminNotification,
@@ -129,6 +130,15 @@ export class PostgresRepository implements Repository {
 
   async healthCheck(): Promise<void> {
     await this.db.query('select 1');
+  }
+
+  async runAutoMigration(migrationSql: string): Promise<AutoMigrationResult> {
+    const client = await this.db.connect();
+    try {
+      return await runAutoMigrationWithClient(client, migrationSql);
+    } finally {
+      client.release();
+    }
   }
 
   async listPublicCars(): Promise<Car[]> {

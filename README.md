@@ -46,6 +46,7 @@ npm run build
 Server variables are set in Netlify, never committed:
 
 - `DATABASE_URL` or `NETLIFY_DB_URL`
+- Temporary Production setup only: `SAQRCAR_AUTO_MIGRATE=true` for one `/api/health` migration request, then remove it and redeploy
 - `ADMIN_USERNAME`
 - `ADMIN_PASSWORD_HASH`
 - `ADMIN_SESSION_SECRET`
@@ -57,7 +58,7 @@ Generate an admin password hash locally:
 npm run admin:hash
 ```
 
-Apply migrations to an external PostgreSQL database:
+Apply migrations to an external PostgreSQL database from a shell, or use the temporary Production auto-migration flow documented in [docs/operations.md](docs/operations.md): set `SAQRCAR_AUTO_MIGRATE=true` in Production only, deploy, request `/api/health` once, verify `/api/cars`, then remove the flag and redeploy.
 
 ```bash
 DATABASE_URL='postgresql://...' npm run db:apply

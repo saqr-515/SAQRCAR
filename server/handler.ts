@@ -12,6 +12,7 @@ import {
   sessionCookie,
   verifyAdminPassword,
 } from './auth';
+import { autoMigrateEnabled, loadMigrationSql } from './migration';
 import { deliverExternalNotification } from './notifications';
 import { createRepository } from './repository';
 import type { Repository } from './types';
@@ -33,6 +34,7 @@ export interface HandlerDependencies {
   repository?: Repository | null;
   env?: NodeJS.ProcessEnv;
   deliverNotification?: typeof deliverExternalNotification;
+  loadMigrationSql?: () => Promise<string>;
 }
 
 function json(status: number, payload: Record<string, unknown>, headers: Record<string, string> = {}): Response {
@@ -132,6 +134,19 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
   try {
     if (path === '/api/health' && method === 'GET') {
       let database: 'not_configured' | 'connected' | 'unreachable' = repository ? 'unreachable' : 'not_configured';
+      let migration: 'disabled' | 'not_configured' | 'applied' | 'already_current' | 'failed' =
+        autoMigrateEnabled(env) ? (repository ? 'failed' : 'not_configured') : 'disabled';
+
+      if (repository && autoMigrateEnabled(env)) {
+        try {
+          const migrationSql = await (dependencies.loadMigrationSql ?? loadMigrationSql)();
+          const result = await repository.runAutoMigration(migrationSql);
+          migration = result.status;
+        } catch {
+          migration = 'failed';
+        }
+      }
+
       if (repository) {
         try {
           await repository.healthCheck();
@@ -140,10 +155,13 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
           database = 'unreachable';
         }
       }
-      return success(200, {
-        status: 'ok',
+
+      const migrationFailed = migration === 'failed';
+      return success(migrationFailed ? 503 : 200, {
+        status: migrationFailed ? 'degraded' : 'ok',
         service: 'SAQRCAR API',
         database,
+        migration,
         adminConfigured: Boolean(adminConfig(env)),
         timestamp: new Date().toISOString(),
       });

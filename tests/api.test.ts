@@ -3,6 +3,13 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { hashAdminPassword } from '../server/auth';
 import { handleApiRequest } from '../server/handler';
+import {
+  EXPECTED_SCHEMA,
+  TARGET_TABLES,
+  loadMigrationSql,
+  runAutoMigrationWithClient,
+  type MigrationClient,
+} from '../server/migration';
 import type {
   AdminCar,
   AdminNotification,
@@ -33,8 +40,15 @@ class FakeRepository implements Repository {
   sessions = new Map<string, { username: string; expiresAt: string }>();
   rateCounts = new Map<string, number>();
   audits: string[] = [];
+  autoMigrationCalls = 0;
+  autoMigrationShouldFail = false;
 
   async healthCheck() {}
+  async runAutoMigration() {
+    this.autoMigrationCalls += 1;
+    if (this.autoMigrationShouldFail) throw new Error('database connection failed with a private detail');
+    return { status: 'applied' as const, renamedTables: 0, seededCars: true };
+  }
   async listPublicCars(): Promise<Car[]> {
     return this.cars.filter((item) => item.isPublished && item.status !== 'archived').map((item) => item.car);
   }
@@ -205,10 +219,12 @@ async function request(
   env: NodeJS.ProcessEnv,
   path: string,
   init: RequestInit = {},
+  loadMigrationSqlOverride?: () => Promise<string>,
 ) {
   return handleApiRequest(new Request(`https://saqrcar.example${path}`, init), {
     repository,
     env,
+    loadMigrationSql: loadMigrationSqlOverride,
     deliverNotification: async (repo, notification) => {
       await repo.updateNotificationDelivery(notification.id, 'skipped', 'No external notification provider configured');
     },
@@ -411,4 +427,131 @@ test('customer phone OTP remains explicitly disabled', async () => {
   });
   assert.equal(response.status, 501);
   assert.equal((await json(response)).code, 'OTP_NOT_CONFIGURED');
+});
+
+
+class FakeMigrationClient implements MigrationClient {
+  columns = new Map<string, Record<string, string>>();
+  queries: string[] = [];
+  renamed: string[] = [];
+  appliedSql: string[] = [];
+
+  constructor(initial: Record<string, Record<string, string>>) {
+    for (const [table, columns] of Object.entries(initial)) this.columns.set(table, { ...columns });
+  }
+
+  async query(text: string) {
+    this.queries.push(text);
+    if (text.includes('information_schema.columns')) {
+      const rows: Array<Record<string, unknown>> = [];
+      for (const [table, columns] of this.columns) {
+        for (const [column, type] of Object.entries(columns)) {
+          rows.push({ table_name: table, column_name: column, data_type: type });
+        }
+      }
+      return { rows };
+    }
+    const rename = text.match(/alter table public\."([^"]+)" rename to "([^"]+)"/);
+    if (rename) {
+      const [, from, to] = rename;
+      const columns = this.columns.get(from);
+      assert.ok(columns);
+      this.columns.delete(from);
+      this.columns.set(to, columns);
+      this.renamed.push(`${from}->${to}`);
+      return { rows: [] };
+    }
+    if (text.includes('create table if not exists cars')) {
+      this.appliedSql.push(text);
+      for (const table of TARGET_TABLES) this.columns.set(table, { ...EXPECTED_SCHEMA[table] });
+      return { rows: [] };
+    }
+    return { rows: [] };
+  }
+}
+
+test('auto-migration is disabled unless the explicit environment flag is true', async () => {
+  const repository = new FakeRepository();
+  let loaderCalls = 0;
+  const response = await request(
+    repository,
+    { DATABASE_URL: 'postgresql://private-user:private-password@example.invalid/db' },
+    '/api/health',
+    {},
+    async () => {
+      loaderCalls += 1;
+      return loadMigrationSql();
+    },
+  );
+  assert.equal(response.status, 200);
+  const payload = await json(response);
+  assert.equal(payload.data.migration, 'disabled');
+  assert.equal(repository.autoMigrationCalls, 0);
+  assert.equal(loaderCalls, 0);
+  assert.doesNotMatch(JSON.stringify(payload), /private-user|private-password|DATABASE_URL/);
+});
+
+test('auto-migration health response reports status without exposing secrets', async () => {
+  const repository = new FakeRepository();
+  const env = {
+    SAQRCAR_AUTO_MIGRATE: 'true',
+    DATABASE_URL: 'postgresql://private-user:private-password@example.invalid/db',
+    ADMIN_SESSION_SECRET: 'private-session-secret-value-with-enough-length',
+  };
+  const response = await request(repository, env, '/api/health', {}, loadMigrationSql);
+  assert.equal(response.status, 200);
+  const payload = await json(response);
+  assert.equal(payload.data.migration, 'applied');
+  assert.equal(repository.autoMigrationCalls, 1);
+  assert.doesNotMatch(JSON.stringify(payload), /private-user|private-password|private-session-secret|DATABASE_URL/);
+
+  repository.autoMigrationShouldFail = true;
+  const failed = await request(repository, env, '/api/health', {}, loadMigrationSql);
+  assert.equal(failed.status, 503);
+  const failedPayload = await json(failed);
+  assert.equal(failedPayload.data.migration, 'failed');
+  assert.doesNotMatch(JSON.stringify(failedPayload), /private-user|private-password|private-session-secret|private detail/);
+});
+
+test('auto-migration preserves mismatched tables, applies the stored migration, and is idempotent', async () => {
+  const migrationSql = await loadMigrationSql();
+  const client = new FakeMigrationClient({
+    cars: { id: 'text', monthly: 'numeric', payload: 'jsonb' },
+    bookings: { ...EXPECTED_SCHEMA.bookings },
+    legacy_setup_cars: { id: 'text' },
+  });
+
+  const first = await runAutoMigrationWithClient(client, migrationSql);
+  assert.equal(first.status, 'applied');
+  assert.equal(first.renamedTables, 2);
+  assert.equal(first.seededCars, true);
+  assert.equal(client.renamed.length, 2);
+  assert.ok(client.renamed.every((name) => name.includes('legacy_auto_migrate_')));
+  assert.equal(client.appliedSql.length, 1);
+  assert.equal(client.appliedSql[0], migrationSql);
+  assert.match(client.appliedSql[0], /'car-1'.*138000, 1850/);
+  assert.match(client.appliedSql[0], /'car-2'.*545000, 7200/);
+  assert.ok(client.columns.has('legacy_setup_cars'));
+  assert.ok(client.queries.some((query) => query.includes('pg_advisory_xact_lock')));
+
+  const second = await runAutoMigrationWithClient(client, migrationSql);
+  assert.equal(second.status, 'already_current');
+  assert.equal(second.renamedTables, 0);
+  assert.equal(second.seededCars, false);
+  assert.equal(client.renamed.length, 2);
+  assert.equal(client.appliedSql.length, 1);
+});
+
+test('auto-migration does not re-seed cars when only a non-car table is missing', async () => {
+  const migrationSql = await loadMigrationSql();
+  const initial = Object.fromEntries(
+    TARGET_TABLES.filter((table) => table !== 'notifications').map((table) => [table, { ...EXPECTED_SCHEMA[table] }]),
+  );
+  const client = new FakeMigrationClient(initial);
+  const result = await runAutoMigrationWithClient(client, migrationSql);
+  assert.equal(result.status, 'applied');
+  assert.equal(result.renamedTables, 0);
+  assert.equal(result.seededCars, false);
+  assert.equal(client.appliedSql.length, 1);
+  assert.doesNotMatch(client.appliedSql[0], /insert into cars/i);
 });

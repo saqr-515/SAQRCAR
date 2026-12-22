@@ -24,6 +24,7 @@ Set server variables in Netlify project environment variables. Never commit real
 | --- | --- |
 | `DATABASE_URL` | External PostgreSQL connection string, for example Neon or Supabase. Takes priority. |
 | `NETLIFY_DB_URL` | Netlify Database connection string when Netlify Database has been intentionally enabled for the project. |
+| `SAQRCAR_AUTO_MIGRATE` | Temporary Production-only setup flag. Set to `true` only for the one health-check request that applies/verifies the stored Phase 1 migration, then remove it and redeploy. |
 
 Netlify Database is available only on Credit-based plans and an active database consumes credits for compute and bandwidth. This repository intentionally does not install `@netlify/database`, because installing that package triggers automatic provisioning on deploy. Enable it only after confirming the plan and credit usage. Once enabled, Netlify applies SQL files in `netlify/database/migrations/` during deploys.
 
@@ -83,7 +84,7 @@ Do not set `VITE_API_URL` to a localhost address in Netlify. The build bundle ch
 
 1. Choose Netlify Database or an external PostgreSQL provider.
 2. Confirm plan, credits, backups, and data-retention expectations before enabling a paid/credit-consuming database.
-3. For external Postgres, run `npm run db:apply` once with `DATABASE_URL` set in the shell.
+3. For external Postgres, either run `npm run db:apply` once with `DATABASE_URL` set in the shell, or use the temporary auto-migration flow below after the production deploy.
 4. For Netlify Database, intentionally enable/install it according to Netlify's current documentation, then deploy so the migration in `netlify/database/migrations/` is applied.
 5. Set the admin variables.
 6. Deploy and check `GET /api/health`. It should report `"database": "connected"` and `"adminConfigured": true` without exposing secrets.
@@ -91,6 +92,19 @@ Do not set `VITE_API_URL` to a localhost address in Netlify. The build bundle ch
 8. Delete or cancel the controlled test lead according to the business record policy.
 
 The seed inserts the current eight cars only when their IDs do not already exist. Re-running the migration does not overwrite later Dashboard price or content edits.
+
+### Temporary auto-migration for an external database
+
+Use this only when the external database exists but the stored migration has not been applied reliably:
+
+1. In Netlify, set `SAQRCAR_AUTO_MIGRATE=true` for the **Production** context only, before or at merge time. Confirm `DATABASE_URL` is also Production-only and `VITE_API_URL` is unset.
+2. Merge/deploy Production.
+3. Request `GET /api/health` once. The Function reads the migration SQL bundled from `netlify/database/migrations/20261222082000_saqrcar_phase1.sql`; it does not accept SQL or setup data from the request.
+4. The health response should report `"database": "connected"` and `"migration": "applied"` or `"already_current"`. It never returns the connection string or other secrets.
+5. Request `GET /api/cars` and confirm `meta.source` is `"database"`, there are eight cars, and the names/prices match the catalogue.
+6. Remove `SAQRCAR_AUTO_MIGRATE` from Netlify and redeploy Production. Confirm `/api/health` then reports `"migration": "disabled"`.
+
+Auto-migration is disabled unless the flag is exactly `true`. It runs in one transaction under an advisory lock. If an existing target table has an unexpected column shape, every existing target table is renamed to a timestamped `legacy_auto_migrate_*` name before the stored migration is applied; no table or row is deleted automatically. If the schema is already current, it makes no schema or seed changes. If only a non-car table is missing, it applies the schema portion without re-seeding cars. Legacy tables remain for manual review and are not removed by the application.
 
 ## Dashboard
 
@@ -152,10 +166,11 @@ npm run check:bundle
 
 1. Review the pull request and Deploy Preview.
 2. Confirm no `VITE_API_URL` localhost override exists in Netlify.
-3. Confirm database and admin variables are set for the intended deploy context.
+3. Confirm database and admin variables are set for the intended deploy context. If auto-migration is needed, set `SAQRCAR_AUTO_MIGRATE=true` for Production only before or at merge time.
 4. Merge to `main` only after review. Netlify then publishes production from `main`.
-5. Verify the storefront, `/api/health`, `/admin`, car catalogue source, and one controlled lead.
-6. Monitor Function logs and database usage/credits after launch.
+5. Request `/api/health` once, verify the migration status and `/api/cars`, then remove `SAQRCAR_AUTO_MIGRATE` and redeploy before the controlled lead test.
+6. Verify the storefront, `/admin`, car catalogue source, and one controlled lead.
+7. Monitor Function logs and database usage/credits after launch.
 
 Rollback options:
 
