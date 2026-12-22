@@ -660,3 +660,58 @@ test('auto-migration does not re-seed cars when only a non-car table is missing'
   assert.equal(client.appliedSql.length, 1);
   assert.doesNotMatch(client.appliedSql[0], /insert into cars/i);
 });
+
+test('admin dashboard uses the storefront style and shows a clear active state', async () => {
+  const source = await readFile(new URL('../src/admin/AdminApp.tsx', import.meta.url), 'utf8');
+  assert.match(source, /SAQR للسيارات/);
+  assert.match(source, /SAQR AUTOMOTIVE/);
+  assert.match(source, /لوحة التحكم مفعّلة/);
+  assert.match(source, /لا توجد طلبات حجز بعد/);
+  assert.match(source, /bg-bg/);
+  assert.match(source, /bg-surface/);
+  assert.match(source, /border-border/);
+  assert.match(source, /bg-accent/);
+  assert.match(source, /Promise\.allSettled/);
+  assert.doesNotMatch(source, /#0b1220|#c9a227|#f3d36b|rounded-3xl|shadow-2xl/);
+});
+
+test('configured admin session can load every dashboard section', async () => {
+  const repository = new FakeRepository();
+  const password = 'configured-admin-password-123';
+  repository.adminPasswordHash = await hashAdminPassword(password);
+  const env = {
+    ADMIN_USERNAME: 'saqr',
+    ADMIN_SESSION_SECRET: 'test-session-secret-with-at-least-32-characters',
+  };
+
+  const status = await request(repository, env, '/api/admin/setup-status');
+  assert.deepEqual((await json(status)).data, { adminConfigured: true, setupAvailable: false });
+
+  const login = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.50' },
+    body: JSON.stringify({ username: 'saqr', password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+
+  for (const path of [
+    '/api/admin/me',
+    '/api/admin/overview',
+    '/api/admin/cars',
+    '/api/admin/bookings',
+    '/api/admin/services',
+    '/api/admin/notifications',
+  ]) {
+    const response = await request(repository, env, path, { headers: { cookie } });
+    assert.equal(response.status, 200, path);
+    assert.equal((await json(response)).success, true, path);
+  }
+
+  const overview = await request(repository, env, '/api/admin/overview', { headers: { cookie } });
+  const overviewPayload = await json(overview);
+  assert.equal(overviewPayload.data.carsTotal, 8);
+  assert.equal(overviewPayload.data.bookingsTotal, 0);
+  assert.equal(overviewPayload.data.servicesTotal, 0);
+});
