@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CalendarCheck,
@@ -271,6 +271,7 @@ export function AdminApp() {
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [editingCar, setEditingCar] = useState<AdminCar | null>(null);
   const [editingIsNew, setEditingIsNew] = useState(false);
+  const carEditorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -403,6 +404,17 @@ export function AdminApp() {
   }, [loadAll, t.configError, t.loadError]);
 
   const unreadCount = useMemo(() => notifications.filter((item) => !item.isRead).length, [notifications]);
+
+  useEffect(() => {
+    if (!editingCar) return;
+    const timer = window.setTimeout(() => {
+      carEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      carEditorRef.current
+        ?.querySelector<HTMLElement>('input:not([disabled]), select, textarea')
+        ?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [editingCar?.car.id, editingIsNew]);
 
   async function handleLogin(event: React.FormEvent) {
     event.preventDefault();
@@ -763,7 +775,8 @@ export function AdminApp() {
             {cars.length === 0 && <p className="rounded-lg bg-surface p-6 text-center text-text-muted">{t.empty}</p>}
 
             {editingCar && (
-              <CarEditor
+              <div ref={carEditorRef} className="scroll-mt-4">
+                <CarEditor
                 item={editingCar}
                 isNew={editingIsNew}
                 lang={lang}
@@ -772,11 +785,12 @@ export function AdminApp() {
                 onChange={setEditingCar}
                 onSave={() => void saveCar()}
                 onDelete={() => void deleteCar(editingCar.car.id)}
-                onClose={() => {
-                  setEditingCar(null);
-                  setEditingIsNew(false);
-                }}
-              />
+                  onClose={() => {
+                    setEditingCar(null);
+                    setEditingIsNew(false);
+                  }}
+                />
+              </div>
             )}
           </section>
         )}

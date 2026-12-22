@@ -676,6 +676,8 @@ test('admin dashboard uses the storefront style and shows a clear active state',
   assert.match(source, /const saved = await adminApi\.saveCar[\s\S]*?setEditingCar\(null\);[\s\S]*?setMessage\(t\.saved\)/);
   assert.match(source, /await adminApi\.deleteCar\(id\);[\s\S]*?setEditingCar\(null\);[\s\S]*?setMessage\(t\.deleted\)/);
   assert.doesNotMatch(source, /setEditingCar\(saved\)/);
+  assert.match(source, /carEditorRef\.current\?\.scrollIntoView/);
+  assert.match(source, /querySelector<HTMLElement>\('input:not\(\[disabled\]\), select, textarea'\)/);
 });
 
 test('configured admin session can load every dashboard section', async () => {
