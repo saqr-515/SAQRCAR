@@ -42,6 +42,7 @@ class FakeRepository implements Repository {
   audits: string[] = [];
   autoMigrationCalls = 0;
   autoMigrationShouldFail = false;
+  adminPasswordHash: string | null = null;
 
   async healthCheck() {}
   async runAutoMigration() {
@@ -133,6 +134,12 @@ class FakeRepository implements Repository {
     const next = (this.rateCounts.get(bucket) ?? 0) + 1;
     this.rateCounts.set(bucket, next);
     return next <= limit;
+  }
+  async getAdminPasswordHash() { return this.adminPasswordHash; }
+  async createAdminPasswordHash(passwordHash: string) {
+    if (this.adminPasswordHash) return false;
+    this.adminPasswordHash = passwordHash;
+    return true;
   }
   async createAdminSession(username: string, tokenHash: string, expiresAt: Date) {
     this.sessions.set(tokenHash, { username, expiresAt: expiresAt.toISOString() });
@@ -429,6 +436,104 @@ test('customer phone OTP remains explicitly disabled', async () => {
   assert.equal((await json(response)).code, 'OTP_NOT_CONFIGURED');
 });
 
+
+test('one-time admin setup stores only a hash and login works after the flag is removed', async () => {
+  const repository = new FakeRepository();
+  const baseEnv = {
+    ADMIN_USERNAME: 'saqr',
+    ADMIN_SESSION_SECRET: 'test-session-secret-with-at-least-32-characters',
+  };
+  const setupEnv = { ...baseEnv, SAQRCAR_ADMIN_SETUP: 'true' };
+  const password = 'a-new-admin-password-123';
+  const headers = { 'content-type': 'application/json', 'x-saqrcar-admin': '1', 'x-forwarded-for': '192.0.2.30' };
+
+  const disabledStatus = await request(repository, baseEnv, '/api/admin/setup-status');
+  assert.equal((await json(disabledStatus)).data.setupAvailable, false);
+  const disabled = await request(repository, baseEnv, '/api/admin/setup', {
+    method: 'POST', headers, body: JSON.stringify({ password, passwordConfirmation: password }),
+  });
+  assert.equal(disabled.status, 403);
+  assert.equal(repository.adminPasswordHash, null);
+
+  const enabledStatus = await request(repository, setupEnv, '/api/admin/setup-status');
+  assert.deepEqual((await json(enabledStatus)).data, { adminConfigured: false, setupAvailable: true });
+
+  const csrfBlocked = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.31' },
+    body: JSON.stringify({ password, passwordConfirmation: password }),
+  });
+  assert.equal(csrfBlocked.status, 403);
+
+  const short = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST', headers, body: JSON.stringify({ password: 'short', passwordConfirmation: 'short' }),
+  });
+  assert.equal(short.status, 400);
+  const mismatch = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST', headers, body: JSON.stringify({ password, passwordConfirmation: `${password}-x` }),
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal(repository.adminPasswordHash, null);
+
+  const created = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST', headers, body: JSON.stringify({ password, passwordConfirmation: password }),
+  });
+  assert.equal(created.status, 201);
+  const createdPayload = await json(created);
+  assert.equal(createdPayload.data.adminConfigured, true);
+  assert.ok(String(repository.adminPasswordHash).startsWith('scrypt$16384$8$1$'));
+  assert.doesNotMatch(JSON.stringify(createdPayload), new RegExp(password));
+  assert.doesNotMatch(JSON.stringify(createdPayload), /scrypt\$/);
+  assert.match(created.headers.get('set-cookie') ?? '', /HttpOnly/);
+
+  const repeat = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST', headers, body: JSON.stringify({ password: 'another-admin-password-456', passwordConfirmation: 'another-admin-password-456' }),
+  });
+  assert.equal(repeat.status, 409);
+
+  const health = await request(repository, baseEnv, '/api/health');
+  assert.equal((await json(health)).data.adminConfigured, true);
+
+  const login = await request(repository, baseEnv, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.32' },
+    body: JSON.stringify({ username: 'saqr', password }),
+  });
+  assert.equal(login.status, 200);
+});
+
+test('environment admin hash takes priority and setup cannot override it', async () => {
+  const repository = new FakeRepository();
+  repository.adminPasswordHash = await hashAdminPassword('database-admin-password-123');
+  const envPassword = 'environment-admin-password-123';
+  const env = {
+    ADMIN_USERNAME: 'saqr',
+    ADMIN_PASSWORD_HASH: await hashAdminPassword(envPassword),
+    ADMIN_SESSION_SECRET: 'test-session-secret-with-at-least-32-characters',
+    SAQRCAR_ADMIN_SETUP: 'true',
+  };
+  const status = await request(repository, env, '/api/admin/setup-status');
+  assert.deepEqual((await json(status)).data, { adminConfigured: true, setupAvailable: false });
+  const setup = await request(repository, env, '/api/admin/setup', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-saqrcar-admin': '1', 'x-forwarded-for': '192.0.2.40' },
+    body: JSON.stringify({ password: 'replacement-password-123', passwordConfirmation: 'replacement-password-123' }),
+  });
+  assert.equal(setup.status, 409);
+
+  const databaseLogin = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.41' },
+    body: JSON.stringify({ username: 'saqr', password: 'database-admin-password-123' }),
+  });
+  assert.equal(databaseLogin.status, 401);
+  const environmentLogin = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.41' },
+    body: JSON.stringify({ username: 'saqr', password: envPassword }),
+  });
+  assert.equal(environmentLogin.status, 200);
+});
 
 class FakeMigrationClient implements MigrationClient {
   columns = new Map<string, Record<string, string>>();

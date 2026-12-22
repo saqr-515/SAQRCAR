@@ -303,6 +303,47 @@ export class PostgresRepository implements Repository {
     return Number(result.rows[0].request_count) <= limit;
   }
 
+  private async ensureAdminSettingsTable(client?: PoolClient): Promise<void> {
+    const query = client ? client.query.bind(client) : this.db.query.bind(this.db);
+    await query(
+      `create table if not exists admin_settings (
+         id smallint primary key check (id = 1),
+         password_hash text not null,
+         created_at timestamptz not null default now(),
+         updated_at timestamptz not null default now()
+       )`,
+    );
+  }
+
+  async getAdminPasswordHash(): Promise<string | null> {
+    await this.ensureAdminSettingsTable();
+    const result = await this.db.query(`select password_hash from admin_settings where id = 1`);
+    return result.rows[0]?.password_hash ? String(result.rows[0].password_hash) : null;
+  }
+
+  async createAdminPasswordHash(passwordHash: string): Promise<boolean> {
+    const client = await this.db.connect();
+    try {
+      await client.query('begin');
+      await client.query(`select pg_advisory_xact_lock(hashtext('saqrcar-admin-setup'))`);
+      await this.ensureAdminSettingsTable(client);
+      const result = await client.query(
+        `insert into admin_settings (id, password_hash)
+         values (1, $1)
+         on conflict (id) do nothing
+         returning id`,
+        [passwordHash],
+      );
+      await client.query('commit');
+      return (result.rowCount ?? 0) > 0;
+    } catch (error) {
+      await client.query('rollback').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async createAdminSession(username: string, tokenHash: string, expiresAt: Date): Promise<void> {
     await this.db.query(
       `insert into admin_sessions (username, token_hash, expires_at)

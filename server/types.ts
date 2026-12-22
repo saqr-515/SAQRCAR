@@ -106,6 +106,8 @@ export interface Repository {
   createService(input: CreateServiceInput, reference: string): Promise<{ lead: ServiceLead; notification: AdminNotification }>;
   updateNotificationDelivery(id: string, status: NotificationExternalStatus, error?: string | null): Promise<void>;
   consumeRateLimit(bucket: string, limit: number, windowSeconds: number): Promise<boolean>;
+  getAdminPasswordHash(): Promise<string | null>;
+  createAdminPasswordHash(passwordHash: string): Promise<boolean>;
   createAdminSession(username: string, tokenHash: string, expiresAt: Date): Promise<void>;
   findAdminSession(tokenHash: string): Promise<{ username: string; expiresAt: string } | null>;
   revokeAdminSession(tokenHash: string): Promise<void>;

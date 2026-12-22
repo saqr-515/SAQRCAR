@@ -27,6 +27,12 @@ const labels = {
     username: 'اسم المستخدم',
     password: 'كلمة المرور',
     signIn: 'دخول',
+    setupTitle: 'إنشاء كلمة مرور الإدارة',
+    setupHint: 'هذه خطوة إعداد لمرة واحدة. اختر كلمة مرور من 12 حرفاً أو أكثر واحفظها في مكان آمن.',
+    newPassword: 'كلمة المرور الجديدة',
+    confirmPassword: 'تأكيد كلمة المرور',
+    createPassword: 'إنشاء كلمة المرور والدخول',
+    setupError: 'تعذّر إنشاء كلمة المرور. تأكد أنها 12 حرفاً أو أكثر وأن التأكيد مطابق.',
     logout: 'خروج',
     refresh: 'تحديث',
     overview: 'نظرة عامة',
@@ -84,6 +90,12 @@ const labels = {
     username: 'Username',
     password: 'Password',
     signIn: 'Sign in',
+    setupTitle: 'Create admin password',
+    setupHint: 'This is a one-time setup step. Choose a password of at least 12 characters and store it safely.',
+    newPassword: 'New password',
+    confirmPassword: 'Confirm password',
+    createPassword: 'Create password and sign in',
+    setupError: 'Could not create the password. Check it is at least 12 characters and both fields match.',
     logout: 'Logout',
     refresh: 'Refresh',
     overview: 'Overview',
@@ -207,6 +219,8 @@ export function AdminApp() {
   const [checking, setChecking] = useState(true);
   const [username, setUsername] = useState('');
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+  const [setupAvailable, setSetupAvailable] = useState(false);
+  const [setupForm, setSetupForm] = useState({ password: '', passwordConfirmation: '' });
   const [tab, setTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -264,9 +278,19 @@ export function AdminApp() {
         setUsername(me.username);
         await loadAll();
       })
-      .catch((caught) => {
+      .catch(async (caught) => {
         if (cancelled) return;
-        if (caught instanceof ApiError && (caught.code === 'DATABASE_NOT_CONFIGURED' || caught.code === 'ADMIN_NOT_CONFIGURED')) {
+        try {
+          const status = await adminApi.setupStatus();
+          if (!cancelled && status.setupAvailable) {
+            setSetupAvailable(true);
+            setError('');
+            return;
+          }
+        } catch {
+          // Fall through to the configuration message below.
+        }
+        if (!cancelled && caught instanceof ApiError && (caught.code === 'DATABASE_NOT_CONFIGURED' || caught.code === 'ADMIN_NOT_CONFIGURED')) {
           setError(t.configError);
         }
       })
@@ -295,6 +319,23 @@ export function AdminApp() {
       } else {
         setError(t.loginError);
       }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSetup(event: React.FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const result = await adminApi.setup(setupForm.password, setupForm.passwordConfirmation);
+      setSetupForm({ password: '', passwordConfirmation: '' });
+      setSetupAvailable(false);
+      setUsername(result.username);
+      await loadAll();
+    } catch {
+      setError(t.setupError);
     } finally {
       setLoading(false);
     }
@@ -369,7 +410,7 @@ export function AdminApp() {
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0b1220] text-lg font-black text-[#c9a227]">S</div>
-              <h1 className="text-2xl font-black">{t.login}</h1>
+              <h1 className="text-2xl font-black">{setupAvailable ? t.setupTitle : t.login}</h1>
               <p className="mt-1 text-sm text-slate-500">{t.subtitle}</p>
             </div>
             <button
@@ -380,6 +421,45 @@ export function AdminApp() {
               {lang === 'ar' ? 'EN' : 'عربي'}
             </button>
           </div>
+          {setupAvailable ? (
+            <form onSubmit={handleSetup} className="space-y-4">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">{t.setupHint}</p>
+              <div>
+                <label className={labelClass} htmlFor="admin-new-password">{t.newPassword}</label>
+                <input
+                  id="admin-new-password"
+                  className={inputClass}
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  value={setupForm.password}
+                  onChange={(event) => setSetupForm({ ...setupForm, password: event.target.value })}
+                />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="admin-confirm-password">{t.confirmPassword}</label>
+                <input
+                  id="admin-confirm-password"
+                  className={inputClass}
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  value={setupForm.passwordConfirmation}
+                  onChange={(event) => setSetupForm({ ...setupForm, passwordConfirmation: event.target.value })}
+                />
+              </div>
+              {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full rounded-xl bg-[#0b1220] px-4 py-3 font-black text-[#f3d36b] disabled:opacity-60"
+              >
+                {loading ? t.loading : t.createPassword}
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className={labelClass} htmlFor="admin-username">{t.username}</label>
@@ -413,6 +493,7 @@ export function AdminApp() {
               {loading ? t.loading : t.signIn}
             </button>
           </form>
+          )}
         </main>
       </div>
     );

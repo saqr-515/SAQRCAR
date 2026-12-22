@@ -10,6 +10,7 @@ import {
   readCookie,
   safeEqual,
   sessionCookie,
+  hashAdminPassword,
   verifyAdminPassword,
 } from './auth';
 import { autoMigrateEnabled, loadMigrationSql } from './migration';
@@ -19,6 +20,7 @@ import type { Repository } from './types';
 import {
   adminCarSchema,
   adminLoginSchema,
+  adminSetupSchema,
   bookingSchema,
   leadStatusSchema,
   leadUpdateSchema,
@@ -87,12 +89,29 @@ function clientBucket(request: Request, scope: string): string {
   return hashRateLimitBucket(`${scope}:${ip}`);
 }
 
-function adminConfig(env: NodeJS.ProcessEnv) {
+function adminBaseConfig(env: NodeJS.ProcessEnv) {
   const username = env.ADMIN_USERNAME?.trim();
-  const passwordHash = env.ADMIN_PASSWORD_HASH?.trim();
   const sessionSecret = env.ADMIN_SESSION_SECRET?.trim();
-  if (!username || !passwordHash || !sessionSecret || sessionSecret.length < 32) return null;
-  return { username, passwordHash, sessionSecret };
+  if (!username || !sessionSecret || sessionSecret.length < 32) return null;
+  return { username, sessionSecret };
+}
+
+function adminSetupEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.SAQRCAR_ADMIN_SETUP?.trim().toLowerCase() === 'true';
+}
+
+async function resolveAdminConfig(env: NodeJS.ProcessEnv, repository: Repository | null) {
+  const base = adminBaseConfig(env);
+  if (!base) return null;
+  const envPasswordHash = env.ADMIN_PASSWORD_HASH?.trim();
+  if (envPasswordHash) return { ...base, passwordHash: envPasswordHash };
+  if (!repository) return null;
+  try {
+    const passwordHash = await repository.getAdminPasswordHash();
+    return passwordHash ? { ...base, passwordHash } : null;
+  } catch {
+    return null;
+  }
 }
 
 async function requireAdmin(
@@ -100,7 +119,7 @@ async function requireAdmin(
   repository: Repository,
   env: NodeJS.ProcessEnv,
 ): Promise<{ username: string; tokenHash: string } | Response> {
-  const config = adminConfig(env);
+  const config = await resolveAdminConfig(env, repository);
   if (!config) return failure(503, 'ADMIN_NOT_CONFIGURED', 'Admin access is not configured yet');
   const token = readCookie(request, ADMIN_COOKIE_NAME);
   if (!token || !isValidSessionToken(token, config.sessionSecret)) {
@@ -162,7 +181,7 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
         service: 'SAQRCAR API',
         database,
         migration,
-        adminConfigured: Boolean(adminConfig(env)),
+        adminConfigured: Boolean(await resolveAdminConfig(env, repository)),
         timestamp: new Date().toISOString(),
       });
     }
@@ -226,9 +245,68 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
       return failure(501, 'OTP_NOT_CONFIGURED', 'Phone login is not configured yet');
     }
 
+    if (path === '/api/admin/setup-status' && method === 'GET') {
+      const base = adminBaseConfig(env);
+      const envPasswordHash = env.ADMIN_PASSWORD_HASH?.trim();
+      let databasePasswordConfigured = false;
+      if (repository && !envPasswordHash) {
+        try {
+          databasePasswordConfigured = Boolean(await repository.getAdminPasswordHash());
+        } catch {
+          databasePasswordConfigured = false;
+        }
+      }
+      const adminConfigured = Boolean(base && (envPasswordHash || databasePasswordConfigured));
+      return success(200, {
+        adminConfigured,
+        setupAvailable: Boolean(
+          repository && base && adminSetupEnabled(env) && !envPasswordHash && !databasePasswordConfigured,
+        ),
+      });
+    }
+
+    if (path === '/api/admin/setup' && method === 'POST') {
+      if (!repository) return databaseRequired();
+      if (request.headers.get('x-saqrcar-admin') !== '1') {
+        return failure(403, 'ADMIN_CSRF_CHECK_FAILED', 'Missing admin request header');
+      }
+      if (!adminSetupEnabled(env)) {
+        return failure(403, 'ADMIN_SETUP_DISABLED', 'Admin setup is not available');
+      }
+      const base = adminBaseConfig(env);
+      if (!base) return failure(503, 'ADMIN_NOT_CONFIGURED', 'Admin access is not configured yet');
+      if (env.ADMIN_PASSWORD_HASH?.trim()) {
+        return failure(409, 'ADMIN_ALREADY_CONFIGURED', 'Admin access is already configured');
+      }
+      const allowed = await repository.consumeRateLimit(clientBucket(request, 'admin-setup'), 5, 15 * 60);
+      if (!allowed) return failure(429, 'RATE_LIMITED', 'Too many setup attempts. Please try again later.');
+      const parsed = adminSetupSchema.safeParse(await readJson(request));
+      if (!parsed.success) {
+        return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+      }
+      if (await repository.getAdminPasswordHash()) {
+        return failure(409, 'ADMIN_ALREADY_CONFIGURED', 'Admin access is already configured');
+      }
+      const passwordHash = await hashAdminPassword(parsed.data.password);
+      const created = await repository.createAdminPasswordHash(passwordHash);
+      if (!created) {
+        return failure(409, 'ADMIN_ALREADY_CONFIGURED', 'Admin access is already configured');
+      }
+      const { token, tokenHash } = createSessionToken(base.sessionSecret);
+      const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
+      await repository.createAdminSession(base.username, tokenHash, expiresAt);
+      await repository.writeAudit(base.username, 'admin.setup').catch(() => undefined);
+      return success(
+        201,
+        { username: base.username, expiresAt: expiresAt.toISOString(), adminConfigured: true },
+        undefined,
+        { 'set-cookie': sessionCookie(token, request, SESSION_MAX_AGE_SECONDS) },
+      );
+    }
+
     if (path === '/api/admin/login' && method === 'POST') {
       if (!repository) return databaseRequired();
-      const config = adminConfig(env);
+      const config = await resolveAdminConfig(env, repository);
       if (!config) return failure(503, 'ADMIN_NOT_CONFIGURED', 'Admin access is not configured yet');
       const parsed = adminLoginSchema.safeParse(await readJson(request));
       if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));

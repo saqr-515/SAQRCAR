@@ -48,11 +48,14 @@ Server variables are set in Netlify, never committed:
 - `DATABASE_URL` or `NETLIFY_DB_URL`
 - Temporary Production setup only: `SAQRCAR_AUTO_MIGRATE=true` for one `/api/health` migration request, then remove it and redeploy
 - `ADMIN_USERNAME`
-- `ADMIN_PASSWORD_HASH`
+- `ADMIN_PASSWORD_HASH` (optional if the one-time Dashboard setup below is used)
+- Temporary Production setup only: `SAQRCAR_ADMIN_SETUP=true` while creating the first Dashboard password, then remove it and redeploy
 - `ADMIN_SESSION_SECRET`
 - Optional notification variables: `NOTIFICATION_WEBHOOK_URL`, `NOTIFICATION_WEBHOOK_SECRET`, `RESEND_API_KEY`, `NOTIFICATION_EMAIL_FROM`, `NOTIFICATION_EMAIL_TO`
 
-Generate an admin password hash locally:
+Preferred first-time Dashboard setup: set `SAQRCAR_ADMIN_SETUP=true` in Netlify Production only, deploy, open `/admin`, create a password of at least 12 characters, then remove the flag and redeploy. The server stores only a scrypt hash in PostgreSQL. Setup is unavailable when `ADMIN_PASSWORD_HASH` or a database password already exists.
+
+Alternatively, generate an admin password hash locally:
 
 ```bash
 npm run admin:hash

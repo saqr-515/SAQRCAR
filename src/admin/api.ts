@@ -5,6 +5,13 @@ const adminHeaders = { 'x-saqrcar-admin': '1' };
 
 export const adminApi = {
   me: () => apiRequest<{ username: string }>('/api/admin/me'),
+  setupStatus: () => apiRequest<{ adminConfigured: boolean; setupAvailable: boolean }>('/api/admin/setup-status'),
+  setup: (password: string, passwordConfirmation: string) =>
+    apiRequest<{ username: string; adminConfigured: boolean }>('/api/admin/setup', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ password, passwordConfirmation }),
+    }),
   login: (username: string, password: string) =>
     apiRequest<{ username: string }>('/api/admin/login', {
       method: 'POST',
