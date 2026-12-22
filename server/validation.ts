@@ -60,6 +60,17 @@ export const adminLoginSchema = z
   })
   .strict();
 
+export const adminSetupSchema = z
+  .object({
+    password: z.string().min(12).max(512),
+    passwordConfirmation: z.string().min(12).max(512),
+  })
+  .strict()
+  .refine((value) => value.password === value.passwordConfirmation, {
+    message: 'Passwords do not match',
+    path: ['passwordConfirmation'],
+  });
+
 export const leadStatusSchema = z.enum(['new', 'contacted', 'confirmed', 'completed', 'cancelled']);
 export const carStatusSchema = z.enum(['available', 'reserved', 'sold', 'archived']);
 

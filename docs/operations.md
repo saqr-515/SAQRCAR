@@ -41,10 +41,23 @@ Use a pooled connection string for the Function runtime when the provider offers
 | Variable | Purpose |
 | --- | --- |
 | `ADMIN_USERNAME` | Dashboard username. There is no public signup. |
-| `ADMIN_PASSWORD_HASH` | Scrypt hash generated locally. Never store the plaintext password. |
+| `ADMIN_PASSWORD_HASH` | Optional scrypt hash generated locally. If set, it takes priority over the database setup password. Never store the plaintext password. |
+| `SAQRCAR_ADMIN_SETUP` | Temporary Production-only flag. Set to `true` only while creating the first Dashboard password in `/admin`, then remove it and redeploy. |
 | `ADMIN_SESSION_SECRET` | Random secret of at least 32 characters used to sign session tokens. |
 
-Generate the password hash locally:
+### One-time Dashboard password setup
+
+Use this when `ADMIN_USERNAME` and `ADMIN_SESSION_SECRET` are set but `ADMIN_PASSWORD_HASH` is not:
+
+1. In Netlify, set `SAQRCAR_ADMIN_SETUP=true` for the **Production** context only.
+2. Merge/deploy Production.
+3. Open `/admin` over HTTPS and create a password of at least 12 characters by entering it twice. The server stores only a scrypt hash in the `admin_settings` PostgreSQL table and signs the admin in.
+4. Remove `SAQRCAR_ADMIN_SETUP` from Netlify and redeploy Production.
+5. Sign out and sign in again with `ADMIN_USERNAME` and the new password to verify login after the flag is removed. Confirm `/api/health` reports `"adminConfigured": true`.
+
+Setup is rate-limited and requires the Dashboard CSRF header. It is disabled unless the flag is exactly `true`. It cannot run when `ADMIN_PASSWORD_HASH` is set or when a database password hash already exists, so it cannot reset an existing password. The `admin_settings` table is created idempotently by the setup/login/health path and is also included as a migration file; creating it does not re-seed cars or modify leads.
+
+Alternatively, generate the password hash locally:
 
 ```bash
 npm run admin:hash
@@ -56,7 +69,7 @@ Generate a session secret locally with a password manager or:
 node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
 
-Paste only the resulting hash and secret into Netlify environment variables. Rotating `ADMIN_SESSION_SECRET` invalidates existing Dashboard sessions.
+If using the local hash route, paste only the resulting hash and secret into Netlify environment variables. Rotating `ADMIN_SESSION_SECRET` invalidates existing Dashboard sessions.
 
 ### Optional external notifications
 
@@ -86,9 +99,9 @@ Do not set `VITE_API_URL` to a localhost address in Netlify. The build bundle ch
 2. Confirm plan, credits, backups, and data-retention expectations before enabling a paid/credit-consuming database.
 3. For external Postgres, either run `npm run db:apply` once with `DATABASE_URL` set in the shell, or use the temporary auto-migration flow below after the production deploy.
 4. For Netlify Database, intentionally enable/install it according to Netlify's current documentation, then deploy so the migration in `netlify/database/migrations/` is applied.
-5. Set the admin variables.
-6. Deploy and check `GET /api/health`. It should report `"database": "connected"` and `"adminConfigured": true` without exposing secrets.
-7. Open `/admin`, sign in, confirm the eight seeded cars, then submit one controlled test booking from the storefront and verify the reference, Dashboard lead, and notification.
+5. Set `ADMIN_USERNAME` and `ADMIN_SESSION_SECRET`, plus either `ADMIN_PASSWORD_HASH` or the temporary `SAQRCAR_ADMIN_SETUP=true` Production flag for first-time password creation.
+6. Deploy and check `GET /api/health`. After password setup it should report `"database": "connected"` and `"adminConfigured": true` without exposing secrets.
+7. Open `/admin`, create the password if using setup, remove the setup flag and redeploy, sign in, confirm the eight seeded cars, then submit one controlled test booking from the storefront and verify the reference, Dashboard lead, and notification.
 8. Delete or cancel the controlled test lead according to the business record policy.
 
 The seed inserts the current eight cars only when their IDs do not already exist. Re-running the migration does not overwrite later Dashboard price or content edits.
@@ -133,6 +146,8 @@ Public:
 
 Admin, session cookie required:
 
+- `GET /api/admin/setup-status`
+- `POST /api/admin/setup` — one-time first-password creation, only while `SAQRCAR_ADMIN_SETUP=true`
 - `POST /api/admin/login`
 - `POST /api/admin/logout`
 - `GET /api/admin/me`
@@ -166,9 +181,9 @@ npm run check:bundle
 
 1. Review the pull request and Deploy Preview.
 2. Confirm no `VITE_API_URL` localhost override exists in Netlify.
-3. Confirm database and admin variables are set for the intended deploy context. If auto-migration is needed, set `SAQRCAR_AUTO_MIGRATE=true` for Production only before or at merge time.
+3. Confirm database and admin variables are set for the intended deploy context. If auto-migration is needed, set `SAQRCAR_AUTO_MIGRATE=true` for Production only before or at merge time. If first-time Dashboard password setup is needed, set `SAQRCAR_ADMIN_SETUP=true` for Production only.
 4. Merge to `main` only after review. Netlify then publishes production from `main`.
-5. Request `/api/health` once, verify the migration status and `/api/cars`, then remove `SAQRCAR_AUTO_MIGRATE` and redeploy before the controlled lead test.
+5. Request `/api/health` once, verify the migration status and `/api/cars`, then remove `SAQRCAR_AUTO_MIGRATE` and redeploy before the controlled lead test. After creating the Dashboard password, remove `SAQRCAR_ADMIN_SETUP`, redeploy, and verify login again.
 6. Verify the storefront, `/admin`, car catalogue source, and one controlled lead.
 7. Monitor Function logs and database usage/credits after launch.
 
@@ -177,7 +192,7 @@ Rollback options:
 - Republish the previous known-good Netlify deploy for a frontend/API rollback.
 - Revert the merge commit through a new pull request if code must return to the previous state.
 - Database migrations in this phase are additive. Do not drop lead/notification tables during rollback; export or back up customer leads first.
-- If admin access is compromised, rotate `ADMIN_PASSWORD_HASH` and `ADMIN_SESSION_SECRET`, then redeploy.
+- If admin access is compromised, set/rotate `ADMIN_PASSWORD_HASH` (it overrides the database password) and rotate `ADMIN_SESSION_SECRET`, then redeploy.
 
 ## Known limits in this phase
 
