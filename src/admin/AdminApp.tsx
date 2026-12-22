@@ -1,15 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CalendarCheck,
+  Car as CarIcon,
   CarFront,
+  Globe,
   LayoutDashboard,
   LogOut,
+  Moon,
   Plus,
   RefreshCw,
   Save,
+  Sun,
   Trash2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { ApiError } from '../services/api';
 import type { Car } from '../types/car';
@@ -21,8 +26,9 @@ type Tab = 'overview' | 'cars' | 'bookings' | 'services' | 'notifications';
 
 const labels = {
   ar: {
-    title: 'لوحة تحكم SAQRCAR',
-    subtitle: 'إدارة السيارات والطلبات والإشعارات — فلسطين · شيكل ₪',
+    title: 'إدارة SAQR للسيارات',
+    subtitle: 'السيارات والطلبات والإشعارات · فلسطين · شيكل ₪',
+    active: 'لوحة التحكم مفعّلة',
     login: 'تسجيل دخول الإدارة',
     username: 'اسم المستخدم',
     password: 'كلمة المرور',
@@ -52,6 +58,7 @@ const labels = {
     editCar: 'تعديل سيارة',
     save: 'حفظ',
     delete: 'حذف',
+    close: 'إغلاق',
     archiveHint: 'لإخفاء سيارة بدون حذفها اختر الحالة «مؤرشفة» أو أوقف النشر.',
     published: 'منشورة في الموقع',
     status: 'الحالة',
@@ -67,13 +74,17 @@ const labels = {
     unreadLabel: 'غير مقروء',
     external: 'الإشعار الخارجي',
     empty: 'لا توجد بيانات بعد.',
+    emptyBookings: 'لا توجد طلبات حجز بعد. الطلبات الجديدة من الموقع ستظهر هنا.',
+    emptyServices: 'لا توجد طلبات خدمة بعد. الطلبات الجديدة من الموقع ستظهر هنا.',
+    emptyNotifications: 'لا توجد إشعارات بعد.',
+    retry: 'حاول مرة أخرى',
     loading: 'جارٍ التحميل…',
     saved: 'تم الحفظ بنجاح.',
     deleted: 'تم حذف السيارة.',
     confirmDelete: 'حذف هذه السيارة نهائياً؟ طلبات الحجز القديمة ستحتفظ باسم السيارة.',
-    configError: 'لوحة التحكم غير مفعّلة بعد: يلزم إعداد قاعدة البيانات وبيانات الإدارة في Netlify.',
+    configError: 'لوحة التحكم غير مفعّلة بعد.',
     loginError: 'تعذّر تسجيل الدخول. تحقق من البيانات وحاول مرة أخرى.',
-    loadError: 'تعذّر تحميل بيانات لوحة التحكم.',
+    loadError: 'تعذّر تحميل بعض بيانات لوحة التحكم. البيانات الظاهرة محفوظة، جرّب التحديث.',
     price: 'السعر الكلي ₪',
     monthly: 'القسط الشهري ₪',
     image: 'رابط الصورة الرئيسية',
@@ -84,8 +95,9 @@ const labels = {
     specsHint: 'اتركها [] إذا لم تكن جاهزة، أو الصق نفس بنية SpecGroup المستخدمة في الموقع.',
   },
   en: {
-    title: 'SAQRCAR Dashboard',
-    subtitle: 'Cars, leads, and notifications — Palestine · ILS ₪',
+    title: 'SAQR Cars Admin',
+    subtitle: 'Cars, leads, and notifications · Palestine · ILS ₪',
+    active: 'Dashboard active',
     login: 'Admin login',
     username: 'Username',
     password: 'Password',
@@ -115,6 +127,7 @@ const labels = {
     editCar: 'Edit car',
     save: 'Save',
     delete: 'Delete',
+    close: 'Close',
     archiveHint: 'To hide a car without deleting it, choose Archived or turn publishing off.',
     published: 'Published on website',
     status: 'Status',
@@ -130,13 +143,17 @@ const labels = {
     unreadLabel: 'Unread',
     external: 'External notification',
     empty: 'No data yet.',
+    emptyBookings: 'No booking requests yet. New requests from the website will appear here.',
+    emptyServices: 'No service requests yet. New requests from the website will appear here.',
+    emptyNotifications: 'No notifications yet.',
+    retry: 'Try again',
     loading: 'Loading…',
     saved: 'Saved successfully.',
     deleted: 'Car deleted.',
     confirmDelete: 'Delete this car permanently? Old bookings will keep the car name snapshot.',
-    configError: 'Dashboard is not activated yet: database and admin environment variables must be configured in Netlify.',
+    configError: 'Dashboard is not activated yet.',
     loginError: 'Could not sign in. Check the credentials and try again.',
-    loadError: 'Could not load dashboard data.',
+    loadError: 'Some dashboard data could not be loaded. Visible data is kept; try refreshing.',
     price: 'Total price ₪',
     monthly: 'Monthly installment ₪',
     image: 'Main image URL',
@@ -209,17 +226,39 @@ function formatDate(value: string | null, lang: Lang): string {
 }
 
 const inputClass =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#c9a227] focus:ring-2 focus:ring-[#c9a227]/25';
-const labelClass = 'mb-1 block text-xs font-bold text-slate-600';
+  'w-full rounded border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/20';
+const labelClass = 'mb-1 block text-xs font-semibold text-text';
+const primaryButtonClass =
+  'flex items-center justify-center gap-2 rounded bg-accent px-4 py-2.5 text-sm font-bold text-white shadow-subtle transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60';
+const secondaryButtonClass =
+  'flex items-center justify-center gap-2 rounded-lg border border-border bg-bg px-3 py-2 text-xs font-bold text-text transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60';
+
+function Brand({ lang }: { lang: Lang }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-white shadow-subtle">
+        <CarIcon className="h-5 w-5 text-accent" />
+      </div>
+      <div>
+        <span className="block text-base font-bold leading-tight text-text sm:text-lg">
+          {lang === 'ar' ? 'SAQR للسيارات' : 'SAQR Cars'}
+        </span>
+        <span className="block text-[9px] font-medium tracking-widest text-text-muted sm:text-[10px]">SAQR AUTOMOTIVE</span>
+      </div>
+    </div>
+  );
+}
 
 export function AdminApp() {
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('saqrcar_admin_lang') as Lang) || 'ar');
+  const [lang, setLang] = useState<Lang>(() => ((localStorage.getItem('app_lang') || localStorage.getItem('saqrcar_admin_lang')) as Lang) || 'ar');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('app_theme') as 'light' | 'dark') || 'light');
   const t = labels[lang];
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
   const [checking, setChecking] = useState(true);
   const [username, setUsername] = useState('');
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [setupAvailable, setSetupAvailable] = useState(false);
+  const [adminConfigured, setAdminConfigured] = useState(false);
   const [setupForm, setSetupForm] = useState({ password: '', passwordConfirmation: '' });
   const [tab, setTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(false);
@@ -232,77 +271,150 @@ export function AdminApp() {
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [editingCar, setEditingCar] = useState<AdminCar | null>(null);
   const [editingIsNew, setEditingIsNew] = useState(false);
+  const carEditorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
     document.title = t.title;
+    localStorage.setItem('app_lang', lang);
     localStorage.setItem('saqrcar_admin_lang', lang);
   }, [lang, dir, t.title]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem('app_theme', theme);
+  }, [theme]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
-    try {
-      const [nextOverview, nextCars, nextBookings, nextServices, nextNotifications] = await Promise.all([
-        adminApi.overview(),
-        adminApi.cars(),
-        adminApi.bookings(),
-        adminApi.services(),
-        adminApi.notifications(),
-      ]);
-      setOverview(nextOverview);
-      setCars(nextCars);
-      setBookings(nextBookings);
-      setServices(nextServices);
-      setNotifications(nextNotifications);
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 401) {
-        setUsername('');
-      } else if (caught instanceof ApiError && (caught.code === 'DATABASE_NOT_CONFIGURED' || caught.code === 'ADMIN_NOT_CONFIGURED')) {
-        setError(t.configError);
+    const results = await Promise.allSettled([
+      adminApi.overview(),
+      adminApi.cars(),
+      adminApi.bookings(),
+      adminApi.services(),
+      adminApi.notifications(),
+    ]);
+    const [overviewResult, carsResult, bookingsResult, servicesResult, notificationsResult] = results;
+
+    if (results.some((result) => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401)) {
+      setUsername('');
+      setLoading(false);
+      return;
+    }
+
+    if (carsResult.status === 'fulfilled') setCars(carsResult.value);
+    if (bookingsResult.status === 'fulfilled') setBookings(bookingsResult.value);
+    if (servicesResult.status === 'fulfilled') setServices(servicesResult.value);
+    if (notificationsResult.status === 'fulfilled') setNotifications(notificationsResult.value);
+
+    if (overviewResult.status === 'fulfilled') {
+      setOverview(overviewResult.value);
+    } else if (
+      carsResult.status === 'fulfilled' &&
+      bookingsResult.status === 'fulfilled' &&
+      servicesResult.status === 'fulfilled' &&
+      notificationsResult.status === 'fulfilled'
+    ) {
+      setOverview({
+        carsTotal: carsResult.value.length,
+        carsPublished: carsResult.value.filter((item) => item.isPublished && item.status !== 'archived').length,
+        carsAvailable: carsResult.value.filter((item) => item.isPublished && item.status === 'available').length,
+        bookingsTotal: bookingsResult.value.length,
+        bookingsNew: bookingsResult.value.filter((item) => item.status === 'new').length,
+        servicesTotal: servicesResult.value.length,
+        servicesNew: servicesResult.value.filter((item) => item.status === 'new').length,
+        unreadNotifications: notificationsResult.value.filter((item) => !item.isRead).length,
+        recentBookings: bookingsResult.value.slice(0, 5),
+        recentServices: servicesResult.value.slice(0, 5),
+      });
+    }
+
+    if (results.some((result) => result.status === 'rejected')) {
+      const configFailure = results.some(
+        (result) =>
+          result.status === 'rejected' &&
+          result.reason instanceof ApiError &&
+          (result.reason.code === 'DATABASE_NOT_CONFIGURED' || result.reason.code === 'ADMIN_NOT_CONFIGURED'),
+      );
+      if (configFailure) {
+        try {
+          const status = await adminApi.setupStatus();
+          setAdminConfigured(status.adminConfigured);
+          setSetupAvailable(status.setupAvailable);
+          setError(status.adminConfigured ? t.loadError : t.configError);
+        } catch {
+          setError(t.loadError);
+        }
       } else {
         setError(t.loadError);
       }
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [t.configError, t.loadError]);
 
   useEffect(() => {
     let cancelled = false;
-    adminApi
-      .me()
-      .then(async (me) => {
+    async function checkSession() {
+      try {
+        const status = await adminApi.setupStatus();
         if (cancelled) return;
+        setAdminConfigured(status.adminConfigured);
+        setSetupAvailable(status.setupAvailable);
+        if (!status.adminConfigured && !status.setupAvailable) {
+          setError(t.configError);
+          return;
+        }
+      } catch {
+        // The session check below still decides whether the dashboard can open.
+      }
+
+      try {
+        const me = await adminApi.me();
+        if (cancelled) return;
+        setAdminConfigured(true);
         setUsername(me.username);
         await loadAll();
-      })
-      .catch(async (caught) => {
-        if (cancelled) return;
-        try {
-          const status = await adminApi.setupStatus();
-          if (!cancelled && status.setupAvailable) {
-            setSetupAvailable(true);
-            setError('');
-            return;
+      } catch (caught) {
+        if (
+          !cancelled &&
+          caught instanceof ApiError &&
+          (caught.code === 'DATABASE_NOT_CONFIGURED' || caught.code === 'ADMIN_NOT_CONFIGURED')
+        ) {
+          try {
+            const status = await adminApi.setupStatus();
+            if (!cancelled) {
+              setAdminConfigured(status.adminConfigured);
+              setSetupAvailable(status.setupAvailable);
+              setError(status.adminConfigured ? t.loadError : t.configError);
+            }
+          } catch {
+            if (!cancelled) setError(t.loadError);
           }
-        } catch {
-          // Fall through to the configuration message below.
         }
-        if (!cancelled && caught instanceof ApiError && (caught.code === 'DATABASE_NOT_CONFIGURED' || caught.code === 'ADMIN_NOT_CONFIGURED')) {
-          setError(t.configError);
-        }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setChecking(false);
-      });
+      }
+    }
+    void checkSession();
     return () => {
       cancelled = true;
     };
-  }, [loadAll, t.configError]);
+  }, [loadAll, t.configError, t.loadError]);
 
   const unreadCount = useMemo(() => notifications.filter((item) => !item.isRead).length, [notifications]);
+
+  useEffect(() => {
+    if (!editingCar) return;
+    const timer = window.setTimeout(() => {
+      carEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      carEditorRef.current
+        ?.querySelector<HTMLElement>('input:not([disabled]), select, textarea')
+        ?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [editingCar?.car.id, editingIsNew]);
 
   async function handleLogin(event: React.FormEvent) {
     event.preventDefault();
@@ -310,12 +422,20 @@ export function AdminApp() {
     setError('');
     try {
       const result = await adminApi.login(loginForm.username.trim(), loginForm.password);
+      setAdminConfigured(true);
       setUsername(result.username);
       setLoginForm({ username: '', password: '' });
       await loadAll();
     } catch (caught) {
       if (caught instanceof ApiError && (caught.code === 'DATABASE_NOT_CONFIGURED' || caught.code === 'ADMIN_NOT_CONFIGURED')) {
-        setError(t.configError);
+        try {
+          const status = await adminApi.setupStatus();
+          setAdminConfigured(status.adminConfigured);
+          setSetupAvailable(status.setupAvailable);
+          setError(status.adminConfigured ? t.loadError : t.configError);
+        } catch {
+          setError(t.loadError);
+        }
       } else {
         setError(t.loginError);
       }
@@ -332,6 +452,7 @@ export function AdminApp() {
       const result = await adminApi.setup(setupForm.password, setupForm.passwordConfirmation);
       setSetupForm({ password: '', passwordConfirmation: '' });
       setSetupAvailable(false);
+      setAdminConfigured(true);
       setUsername(result.username);
       await loadAll();
     } catch {
@@ -365,7 +486,7 @@ export function AdminApp() {
         const exists = current.some((item) => item.car.id === saved.car.id);
         return exists ? current.map((item) => (item.car.id === saved.car.id ? saved : item)) : [...current, saved];
       });
-      setEditingCar(saved);
+      setEditingCar(null);
       setEditingIsNew(false);
       setMessage(t.saved);
       await loadAll();
@@ -379,10 +500,13 @@ export function AdminApp() {
   async function deleteCar(id: string) {
     if (!window.confirm(t.confirmDelete)) return;
     setLoading(true);
+    setError('');
+    setMessage('');
     try {
       await adminApi.deleteCar(id);
       setCars((current) => current.filter((item) => item.car.id !== id));
       setEditingCar(null);
+      setEditingIsNew(false);
       setMessage(t.deleted);
       await loadAll();
     } catch (caught) {
@@ -394,10 +518,10 @@ export function AdminApp() {
 
   if (checking) {
     return (
-      <div dir={dir} className="flex min-h-screen items-center justify-center bg-[#0b1220] text-white">
-        <div className="text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#c9a227] text-xl font-black text-[#0b1220]">S</div>
-          <p>{t.loading}</p>
+      <div dir={dir} className="flex min-h-screen items-center justify-center bg-bg px-4 text-text">
+        <div className="space-y-4 text-center">
+          <Brand lang={lang} />
+          <p className="text-sm text-text-muted">{t.loading}</p>
         </div>
       </div>
     );
@@ -405,25 +529,31 @@ export function AdminApp() {
 
   if (!username) {
     return (
-      <div dir={dir} className="flex min-h-screen items-center justify-center bg-[#0b1220] px-4 py-10 text-white">
-        <main className="w-full max-w-md rounded-3xl border border-white/10 bg-white p-6 text-slate-900 shadow-2xl sm:p-8">
+      <div dir={dir} className="flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-text">
+        <main className="w-full max-w-md rounded-lg border border-border bg-surface p-6 shadow-subtle">
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
-              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0b1220] text-lg font-black text-[#c9a227]">S</div>
-              <h1 className="text-2xl font-black">{setupAvailable ? t.setupTitle : t.login}</h1>
-              <p className="mt-1 text-sm text-slate-500">{t.subtitle}</p>
+              <Brand lang={lang} />
+              <h1 className="mt-5 text-lg font-bold text-text">{setupAvailable ? t.setupTitle : t.login}</h1>
+              <p className="mt-1 text-xs text-text-muted">{t.subtitle}</p>
+              {adminConfigured && !setupAvailable && (
+                <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-success">
+                  <span className="h-2 w-2 rounded-full bg-success" />
+                  {t.active}
+                </p>
+              )}
             </div>
             <button
               type="button"
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="rounded-full border border-slate-200 px-3 py-1 text-xs font-bold"
+              className={secondaryButtonClass}
             >
-              {lang === 'ar' ? 'EN' : 'عربي'}
+              <Globe className="h-3.5 w-3.5 text-accent" /> {lang === 'ar' ? 'EN' : 'عربي'}
             </button>
           </div>
           {setupAvailable ? (
             <form onSubmit={handleSetup} className="space-y-4">
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">{t.setupHint}</p>
+              <p className="rounded border border-border bg-bg px-3 py-2 text-sm text-text">{t.setupHint}</p>
               <div>
                 <label className={labelClass} htmlFor="admin-new-password">{t.newPassword}</label>
                 <input
@@ -450,11 +580,11 @@ export function AdminApp() {
                   onChange={(event) => setSetupForm({ ...setupForm, passwordConfirmation: event.target.value })}
                 />
               </div>
-              {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
+              {error && <p role="alert" className="rounded border border-error/30 bg-surface px-3 py-2 text-sm font-semibold text-error">{error}</p>}
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-[#0b1220] px-4 py-3 font-black text-[#f3d36b] disabled:opacity-60"
+                className={`${primaryButtonClass} w-full`}
               >
                 {loading ? t.loading : t.createPassword}
               </button>
@@ -484,11 +614,11 @@ export function AdminApp() {
                 onChange={(event) => setLoginForm({ ...loginForm, password: event.target.value })}
               />
             </div>
-            {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
+            {error && <p role="alert" className="rounded border border-error/30 bg-surface px-3 py-2 text-sm font-semibold text-error">{error}</p>}
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-[#0b1220] px-4 py-3 font-black text-[#f3d36b] disabled:opacity-60"
+              className={`${primaryButtonClass} w-full`}
             >
               {loading ? t.loading : t.signIn}
             </button>
@@ -502,76 +632,95 @@ export function AdminApp() {
   const tabs: Array<{ id: Tab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'overview', label: t.overview, icon: <LayoutDashboard className="h-4 w-4" /> },
     { id: 'cars', label: t.cars, icon: <CarFront className="h-4 w-4" />, badge: cars.length },
-    { id: 'bookings', label: t.bookings, icon: <CalendarCheck className="h-4 w-4" />, badge: overview?.bookingsNew },
-    { id: 'services', label: t.services, icon: <Wrench className="h-4 w-4" />, badge: overview?.servicesNew },
+    { id: 'bookings', label: t.bookings, icon: <CalendarCheck className="h-4 w-4" />, badge: overview?.bookingsNew ?? bookings.filter((item) => item.status === 'new').length },
+    { id: 'services', label: t.services, icon: <Wrench className="h-4 w-4" />, badge: overview?.servicesNew ?? services.filter((item) => item.status === 'new').length },
     { id: 'notifications', label: t.notifications, icon: <Bell className="h-4 w-4" />, badge: unreadCount },
   ];
 
   return (
-    <div dir={dir} className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="bg-[#0b1220] text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#c9a227] font-black text-[#0b1220]">S</div>
-            <div>
-              <h1 className="text-xl font-black sm:text-2xl">{t.title}</h1>
-              <p className="text-xs text-slate-300 sm:text-sm">{t.subtitle}</p>
+    <div dir={dir} className="min-h-screen bg-bg text-text">
+      <header className="border-b border-border bg-surface shadow-subtle">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
+          <div>
+            <Brand lang={lang} />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <h1 className="text-base font-bold text-text">{t.title}</h1>
+              {adminConfigured && (
+                <span className="flex items-center gap-1.5 rounded border border-border bg-bg px-2 py-1 text-[11px] font-semibold text-success">
+                  <span className="h-2 w-2 rounded-full bg-success" />
+                  {t.active}
+                </span>
+              )}
             </div>
+            <p className="mt-1 text-xs text-text-muted">{t.subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="hidden text-sm text-slate-300 sm:inline" dir="ltr">{username}</span>
-            <button type="button" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="rounded-full border border-white/20 px-3 py-2 text-xs font-bold">
-              {lang === 'ar' ? 'EN' : 'عربي'}
+            <span className="hidden text-sm text-text-muted sm:inline" dir="ltr">{username}</span>
+            <button type="button" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className={secondaryButtonClass}>
+              <Globe className="h-3.5 w-3.5 text-accent" /> {lang === 'ar' ? 'EN' : 'عربي'}
             </button>
-            <button type="button" onClick={() => void loadAll()} className="flex items-center gap-2 rounded-full border border-white/20 px-3 py-2 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              className={secondaryButtonClass}
+              aria-label={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
+            >
+              {theme === 'light' ? <Moon className="h-4 w-4 text-text-muted" /> : <Sun className="h-4 w-4 text-amber-400" />}
+            </button>
+            <button type="button" onClick={() => void loadAll()} className={secondaryButtonClass}>
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> {t.refresh}
             </button>
-            <button type="button" onClick={() => void handleLogout()} className="flex items-center gap-2 rounded-full bg-[#c9a227] px-3 py-2 text-xs font-black text-[#0b1220]">
+            <button type="button" onClick={() => void handleLogout()} className={`${primaryButtonClass} px-3 py-2 text-xs`}>
               <LogOut className="h-4 w-4" /> {t.logout}
             </button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 pb-4 sm:px-6">
+        <nav className="mx-auto flex max-w-7xl gap-2 overflow-x-auto border-t border-border px-4 py-3 sm:px-6 lg:px-8">
           {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-bold ${tab === item.id ? 'bg-white text-[#0b1220]' : 'bg-white/10 text-white hover:bg-white/20'}`}
+              className={`flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition-colors ${tab === item.id ? 'border-accent bg-accent text-white' : 'border-border bg-bg text-text hover:border-accent hover:text-accent'}`}
             >
               {item.icon}
               {item.label}
-              {Boolean(item.badge) && <span className="rounded-full bg-[#c9a227] px-2 py-0.5 text-[11px] font-black text-[#0b1220]">{item.badge}</span>}
+              {Boolean(item.badge) && <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-bold text-accent">{item.badge}</span>}
             </button>
           ))}
         </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {message && <p className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">{message}</p>}
-        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{error}</p>}
-        {loading && <p className="mb-4 text-sm font-semibold text-slate-500">{t.loading}</p>}
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        {message && <p className="mb-4 rounded-lg border border-border bg-surface px-4 py-3 text-sm font-semibold text-success">{message}</p>}
+        {error && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error/30 bg-surface px-4 py-3 text-sm font-semibold text-error">
+            <span>{error}</span>
+            <button type="button" onClick={() => void loadAll()} className={secondaryButtonClass}>{t.retry}</button>
+          </div>
+        )}
+        {loading && <p className="mb-4 text-sm font-semibold text-text-muted">{t.loading}</p>}
 
         {tab === 'overview' && (
           <section className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {[
-                [t.totalCars, overview?.carsTotal ?? 0],
-                [t.publishedCars, overview?.carsPublished ?? 0],
-                [t.availableCars, overview?.carsAvailable ?? 0],
-                [t.newBookings, overview?.bookingsNew ?? 0],
-                [t.newServices, overview?.servicesNew ?? 0],
+                [t.totalCars, overview?.carsTotal ?? cars.length],
+                [t.publishedCars, overview?.carsPublished ?? cars.filter((item) => item.isPublished && item.status !== 'archived').length],
+                [t.availableCars, overview?.carsAvailable ?? cars.filter((item) => item.isPublished && item.status === 'available').length],
+                [t.newBookings, overview?.bookingsNew ?? bookings.filter((item) => item.status === 'new').length],
+                [t.newServices, overview?.servicesNew ?? services.filter((item) => item.status === 'new').length],
                 [t.unread, overview?.unreadNotifications ?? unreadCount],
               ].map(([label, value]) => (
-                <article key={String(label)} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <p className="text-xs font-bold text-slate-500">{label}</p>
-                  <p className="mt-2 text-3xl font-black text-[#0b1220]">{value}</p>
+                <article key={String(label)} className="rounded-lg border border-border bg-surface p-4 shadow-subtle">
+                  <p className="text-xs font-bold text-text-muted">{label}</p>
+                  <p className="mt-2 text-2xl font-bold text-text">{value}</p>
                 </article>
               ))}
             </div>
             <div className="grid gap-6 lg:grid-cols-2">
-              <LeadPreview title={t.recentBookings} items={overview?.recentBookings ?? []} lang={lang} empty={t.empty} />
-              <LeadPreview title={t.recentServices} items={overview?.recentServices ?? []} lang={lang} empty={t.empty} />
+              <LeadPreview title={t.recentBookings} items={overview?.recentBookings ?? bookings.slice(0, 5)} lang={lang} empty={t.emptyBookings} />
+              <LeadPreview title={t.recentServices} items={overview?.recentServices ?? services.slice(0, 5)} lang={lang} empty={t.emptyServices} />
             </div>
           </section>
         )}
@@ -580,8 +729,8 @@ export function AdminApp() {
           <section className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-black">{t.cars}</h2>
-                <p className="text-sm text-slate-500">{t.archiveHint}</p>
+                <h2 className="text-base font-bold text-text">{t.cars}</h2>
+                <p className="text-sm text-text-muted">{t.archiveHint}</p>
               </div>
               <button
                 type="button"
@@ -589,7 +738,7 @@ export function AdminApp() {
                   setEditingCar(blankCar());
                   setEditingIsNew(true);
                 }}
-                className="flex items-center gap-2 rounded-xl bg-[#0b1220] px-4 py-2.5 text-sm font-black text-[#f3d36b]"
+                className={primaryButtonClass}
               >
                 <Plus className="h-4 w-4" /> {t.addCar}
               </button>
@@ -597,25 +746,25 @@ export function AdminApp() {
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {cars.map((item) => (
-                <article key={item.car.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  {item.car.image && <img src={item.car.image} alt="" className="h-40 w-full object-cover" />}
+                <article key={item.car.id} className="overflow-hidden rounded-lg border border-border bg-surface shadow-subtle">
+                  {item.car.image && <img src={item.car.image} alt="" className="aspect-[16/10] w-full object-cover" />}
                   <div className="space-y-2 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="font-black">{lang === 'ar' ? item.car.nameAr : item.car.nameEn}</h3>
-                        <p className="text-xs text-slate-500" dir="ltr">{item.car.id}</p>
+                        <h3 className="font-bold">{lang === 'ar' ? item.car.nameAr : item.car.nameEn}</h3>
+                        <p className="text-xs text-text-muted" dir="ltr">{item.car.id}</p>
                       </div>
-                      <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-black">{item.status}</span>
+                      <span className="rounded border border-border bg-bg px-2 py-1 text-[11px] font-semibold text-text-muted">{item.status}</span>
                     </div>
-                    <p className="font-black text-[#8a6d00]">{item.car.price.toLocaleString()} ₪</p>
-                    <p className="text-xs text-slate-500">{item.isPublished ? t.published : '—'}</p>
+                    <p className="font-bold text-accent">{item.car.price.toLocaleString()} ₪</p>
+                    <p className="text-xs text-text-muted">{item.isPublished ? t.published : '—'}</p>
                     <button
                       type="button"
                       onClick={() => {
                         setEditingCar(structuredClone(item));
                         setEditingIsNew(false);
                       }}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold hover:border-[#c9a227]"
+                      className={`${secondaryButtonClass} w-full py-2 text-sm`}
                     >
                       {t.editCar}
                     </button>
@@ -623,10 +772,11 @@ export function AdminApp() {
                 </article>
               ))}
             </div>
-            {cars.length === 0 && <p className="rounded-2xl bg-white p-6 text-center text-slate-500">{t.empty}</p>}
+            {cars.length === 0 && <p className="rounded-lg bg-surface p-6 text-center text-text-muted">{t.empty}</p>}
 
             {editingCar && (
-              <CarEditor
+              <div ref={carEditorRef} className="scroll-mt-4">
+                <CarEditor
                 item={editingCar}
                 isNew={editingIsNew}
                 lang={lang}
@@ -635,15 +785,20 @@ export function AdminApp() {
                 onChange={setEditingCar}
                 onSave={() => void saveCar()}
                 onDelete={() => void deleteCar(editingCar.car.id)}
-              />
+                  onClose={() => {
+                    setEditingCar(null);
+                    setEditingIsNew(false);
+                  }}
+                />
+              </div>
             )}
           </section>
         )}
 
         {tab === 'bookings' && (
           <section className="space-y-4">
-            <h2 className="text-xl font-black">{t.bookings}</h2>
-            {bookings.length === 0 && <Empty text={t.empty} />}
+            <h2 className="text-base font-bold text-text">{t.bookings}</h2>
+            {bookings.length === 0 && <Empty text={t.emptyBookings} />}
             {bookings.map((lead) => (
               <BookingCard
                 key={lead.id}
@@ -663,8 +818,8 @@ export function AdminApp() {
 
         {tab === 'services' && (
           <section className="space-y-4">
-            <h2 className="text-xl font-black">{t.services}</h2>
-            {services.length === 0 && <Empty text={t.empty} />}
+            <h2 className="text-base font-bold text-text">{t.services}</h2>
+            {services.length === 0 && <Empty text={t.emptyServices} />}
             {services.map((lead) => (
               <ServiceCard
                 key={lead.id}
@@ -685,7 +840,7 @@ export function AdminApp() {
         {tab === 'notifications' && (
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-black">{t.notifications}</h2>
+              <h2 className="text-base font-bold text-text">{t.notifications}</h2>
               <button
                 type="button"
                 disabled={unreadCount === 0}
@@ -693,19 +848,19 @@ export function AdminApp() {
                   await adminApi.markAllNotificationsRead();
                   await loadAll();
                 }}
-                className="rounded-xl bg-[#0b1220] px-4 py-2.5 text-sm font-black text-[#f3d36b] disabled:opacity-50"
+                className={primaryButtonClass}
               >
                 {t.markAllRead}
               </button>
             </div>
-            {notifications.length === 0 && <Empty text={t.empty} />}
+            {notifications.length === 0 && <Empty text={t.emptyNotifications} />}
             {notifications.map((item) => (
-              <article key={item.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${item.isRead ? 'border-slate-200' : 'border-[#c9a227]'}`}>
+              <article key={item.id} className={`rounded-lg border bg-surface p-4 shadow-subtle ${item.isRead ? 'border-border' : 'border-accent'}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-black">{item.title}</h3>
-                    <p className="mt-1 text-sm text-slate-600">{item.body}</p>
-                    <p className="mt-2 text-xs text-slate-500">
+                    <h3 className="font-bold">{item.title}</h3>
+                    <p className="mt-1 text-sm text-text-muted">{item.body}</p>
+                    <p className="mt-2 text-xs text-text-muted">
                       {formatDate(item.createdAt, lang)} · {item.isRead ? t.read : t.unreadLabel} · {t.external}: {item.externalStatus}
                       {item.externalError ? ` — ${item.externalError}` : ''}
                     </p>
@@ -717,7 +872,7 @@ export function AdminApp() {
                         await adminApi.markNotificationRead(item.id);
                         await loadAll();
                       }}
-                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"
+                      className={secondaryButtonClass}
                     >
                       {t.markRead}
                     </button>
@@ -733,26 +888,26 @@ export function AdminApp() {
 }
 
 function Empty({ text }: { text: string }) {
-  return <p className="rounded-2xl bg-white p-6 text-center text-slate-500 shadow-sm">{text}</p>;
+  return <p className="rounded-lg bg-surface p-6 text-center text-text-muted shadow-subtle">{text}</p>;
 }
 
 function LeadPreview({ title, items, lang, empty }: { title: string; items: Array<BookingLead | ServiceLead>; lang: Lang; empty: string }) {
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="mb-4 font-black">{title}</h2>
+    <article className="rounded-lg border border-border bg-surface p-5 shadow-subtle">
+      <h2 className="mb-4 font-bold">{title}</h2>
       {items.length === 0 ? (
-        <p className="text-sm text-slate-500">{empty}</p>
+        <p className="text-sm text-text-muted">{empty}</p>
       ) : (
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-border">
           {items.map((item) => (
             <li key={item.id} className="flex items-center justify-between gap-3 py-3 text-sm">
               <div>
                 <p className="font-bold">{item.fullName}</p>
-                <p className="text-xs text-slate-500" dir="ltr">{item.reference}</p>
+                <p className="text-xs text-text-muted" dir="ltr">{item.reference}</p>
               </div>
               <div className="text-end">
-                <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-black">{item.status}</span>
-                <p className="mt-1 text-[11px] text-slate-500">{formatDate(item.createdAt, lang)}</p>
+                <span className="rounded border border-border bg-bg px-2 py-1 text-[11px] font-semibold text-text-muted">{item.status}</span>
+                <p className="mt-1 text-[11px] text-text-muted">{formatDate(item.createdAt, lang)}</p>
               </div>
             </li>
           ))}
@@ -780,7 +935,7 @@ function LeadControls({
   useEffect(() => setNextNotes(notes ?? ''), [notes]);
 
   return (
-    <div className="grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-[180px_1fr_auto] md:items-end">
+    <div className="grid gap-3 border-t border-border pt-4 md:grid-cols-[180px_1fr_auto] md:items-end">
       <div>
         <label className={labelClass}>{t.status}</label>
         <select className={inputClass} value={nextStatus} onChange={(event) => setNextStatus(event.target.value as LeadStatus)}>
@@ -802,7 +957,7 @@ function LeadControls({
             setSaving(false);
           }
         }}
-        className="flex items-center justify-center gap-2 rounded-xl bg-[#0b1220] px-4 py-2.5 text-sm font-black text-[#f3d36b] disabled:opacity-60"
+        className={primaryButtonClass}
       >
         <Save className="h-4 w-4" /> {t.save}
       </button>
@@ -812,21 +967,21 @@ function LeadControls({
 
 function BookingCard({ lead, lang, labels: t, onSave }: { lead: BookingLead; lang: Lang; labels: (typeof labels)[Lang]; onSave: (status: LeadStatus, notes: string | null) => Promise<void> }) {
   return (
-    <article className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <article className="space-y-4 rounded-lg border border-border bg-surface p-5 shadow-subtle">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-black">{lang === 'ar' ? lead.carNameAr : lead.carNameEn}</h3>
-          <p className="text-xs text-slate-500" dir="ltr">{lead.reference} · {formatDate(lead.createdAt, lang)}</p>
+          <h3 className="font-bold">{lang === 'ar' ? lead.carNameAr : lead.carNameEn}</h3>
+          <p className="text-xs text-text-muted" dir="ltr">{lead.reference} · {formatDate(lead.createdAt, lang)}</p>
         </div>
-        <span className="rounded-full bg-[#fff4cf] px-3 py-1 text-xs font-black text-[#6b5200]">{lead.status}</span>
+        <span className="rounded border border-border bg-bg px-2 py-1 text-[11px] font-semibold text-text-muted">{lead.status}</span>
       </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div><dt className="text-xs font-bold text-slate-500">{t.customer}</dt><dd>{lead.fullName}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{t.phone}</dt><dd dir="ltr"><a className="font-bold text-[#8a6d00]" href={`tel:${lead.phone}`}>{lead.phone}</a></dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{t.branch}</dt><dd>{lead.pickupLocation}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{t.date}</dt><dd>{lead.startDate ?? '—'}{lead.endDate ? ` → ${lead.endDate}` : ''}</dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.customer}</dt><dd>{lead.fullName}</dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.phone}</dt><dd dir="ltr"><a className="font-bold text-accent" href={`tel:${lead.phone}`}>{lead.phone}</a></dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.branch}</dt><dd>{lead.pickupLocation}</dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.date}</dt><dd>{lead.startDate ?? '—'}{lead.endDate ? ` → ${lead.endDate}` : ''}</dd></div>
       </dl>
-      {lead.notes && <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{lead.notes}</p>}
+      {lead.notes && <p className="rounded-lg bg-bg px-3 py-2 text-sm text-text-muted">{lead.notes}</p>}
       <LeadControls status={lead.status} notes={lead.adminNotes} labels={t} onSave={onSave} />
     </article>
   );
@@ -834,21 +989,21 @@ function BookingCard({ lead, lang, labels: t, onSave }: { lead: BookingLead; lan
 
 function ServiceCard({ lead, lang, labels: t, onSave }: { lead: ServiceLead; lang: Lang; labels: (typeof labels)[Lang]; onSave: (status: LeadStatus, notes: string | null) => Promise<void> }) {
   return (
-    <article className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <article className="space-y-4 rounded-lg border border-border bg-surface p-5 shadow-subtle">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-black">{lead.actionType}</h3>
-          <p className="text-xs text-slate-500" dir="ltr">{lead.reference} · {formatDate(lead.createdAt, lang)}</p>
+          <h3 className="font-bold">{lead.actionType}</h3>
+          <p className="text-xs text-text-muted" dir="ltr">{lead.reference} · {formatDate(lead.createdAt, lang)}</p>
         </div>
-        <span className="rounded-full bg-[#fff4cf] px-3 py-1 text-xs font-black text-[#6b5200]">{lead.status}</span>
+        <span className="rounded border border-border bg-bg px-2 py-1 text-[11px] font-semibold text-text-muted">{lead.status}</span>
       </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div><dt className="text-xs font-bold text-slate-500">{t.customer}</dt><dd>{lead.fullName}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{t.phone}</dt><dd dir="ltr"><a className="font-bold text-[#8a6d00]" href={`tel:${lead.phone}`}>{lead.phone}</a></dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{t.branch}</dt><dd>{lead.location}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{t.date}</dt><dd>{lead.date ?? '—'}</dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.customer}</dt><dd>{lead.fullName}</dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.phone}</dt><dd dir="ltr"><a className="font-bold text-accent" href={`tel:${lead.phone}`}>{lead.phone}</a></dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.branch}</dt><dd>{lead.location}</dd></div>
+        <div><dt className="text-xs font-bold text-text-muted">{t.date}</dt><dd>{lead.date ?? '—'}</dd></div>
       </dl>
-      {lead.notes && <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{lead.notes}</p>}
+      {lead.notes && <p className="rounded-lg bg-bg px-3 py-2 text-sm text-text-muted">{lead.notes}</p>}
       <LeadControls status={lead.status} notes={lead.adminNotes} labels={t} onSave={onSave} />
     </article>
   );
@@ -863,6 +1018,7 @@ function CarEditor({
   onChange,
   onSave,
   onDelete,
+  onClose,
 }: {
   item: AdminCar;
   isNew: boolean;
@@ -872,6 +1028,7 @@ function CarEditor({
   onChange: (item: AdminCar) => void;
   onSave: () => void;
   onDelete: () => void;
+  onClose: () => void;
 }) {
   const car = item.car;
   const [specsText, setSpecsText] = useState(() => JSON.stringify(car.specs, null, 2));
@@ -908,12 +1065,15 @@ function CarEditor({
   );
 
   return (
-    <section className="rounded-3xl border border-[#c9a227]/50 bg-white p-5 shadow-sm sm:p-6">
+    <section className="rounded-lg border border-accent/50 bg-surface p-5 shadow-subtle sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-lg font-black">{isNew ? t.addCar : `${t.editCar}: ${lang === 'ar' ? car.nameAr : car.nameEn}`}</h3>
+        <h3 className="text-lg font-bold">{isNew ? t.addCar : `${t.editCar}: ${lang === 'ar' ? car.nameAr : car.nameEn}`}</h3>
         <div className="flex gap-2">
+          <button type="button" onClick={onClose} className={secondaryButtonClass} aria-label={t.close}>
+            <X className="h-4 w-4" /> {t.close}
+          </button>
           {!isNew && (
-            <button type="button" onClick={onDelete} className="flex items-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-700">
+            <button type="button" onClick={onDelete} className="flex items-center justify-center gap-2 rounded border border-error/30 bg-surface px-4 py-2.5 text-sm font-bold text-error">
               <Trash2 className="h-4 w-4" /> {t.delete}
             </button>
           )}
@@ -921,7 +1081,7 @@ function CarEditor({
             type="button"
             disabled={loading || Boolean(specsError)}
             onClick={onSave}
-            className="flex items-center gap-2 rounded-xl bg-[#0b1220] px-4 py-2.5 text-sm font-black text-[#f3d36b] disabled:opacity-60"
+            className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
           >
             <Save className="h-4 w-4" /> {t.save}
           </button>
@@ -939,7 +1099,7 @@ function CarEditor({
             {carStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
           </select>
         </div>
-        <label className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold">
+        <label className="flex items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm font-bold">
           <input type="checkbox" checked={item.isPublished} onChange={(event) => onChange({ ...item, isPublished: event.target.checked })} />
           {t.published}
         </label>
@@ -989,11 +1149,11 @@ function CarEditor({
         {numberField('المقاعد / Seats', 'seats')}
         {numberField('التقييم / Rating', 'rating', '0.1')}
         {numberField('عدد التقييمات / Reviews', 'reviewsCount')}
-        <label className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold">
+        <label className="flex items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm font-bold">
           <input type="checkbox" checked={Boolean(car.isFeatured)} onChange={(event) => updateCar({ isFeatured: event.target.checked })} />
           مميزة / Featured
         </label>
-        <label className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold">
+        <label className="flex items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm font-bold">
           <input type="checkbox" checked={Boolean(car.isNew)} onChange={(event) => updateCar({ isNew: event.target.checked })} />
           جديدة / New
         </label>
@@ -1003,7 +1163,7 @@ function CarEditor({
         <div className="lg:col-span-2">
           <label className={labelClass}>{t.image}</label>
           <input className={inputClass} dir="ltr" value={car.image} onChange={(event) => updateCar({ image: event.target.value })} />
-          {car.image && <img src={car.image} alt="" className="mt-3 h-48 w-full rounded-2xl object-cover" />}
+          {car.image && <img src={car.image} alt="" className="mt-3 h-48 w-full rounded-lg border border-border object-cover" />}
         </div>
         <div>
           <label className={labelClass}>{t.gallery}</label>
@@ -1036,7 +1196,7 @@ function CarEditor({
               }
             }}
           />
-          <p className={`mt-1 text-xs ${specsError ? 'font-bold text-red-600' : 'text-slate-500'}`}>{specsError || t.specsHint}</p>
+          <p className={`mt-1 text-xs ${specsError ? 'font-bold text-error' : 'text-text-muted'}`}>{specsError || t.specsHint}</p>
         </div>
         <div>
           <label className={labelClass}>الوصف بالعربية</label>
