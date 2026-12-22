@@ -196,7 +196,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Call Button */}
             <a
-              href="tel:920001234"
+              href="tel:+972595059323"
               className="p-2.5 rounded-lg bg-bg hover:bg-slate-200/40 active:bg-slate-200/70 dark:hover:bg-slate-800/80 border border-border hover:border-slate-300 dark:hover:border-slate-700 text-text transition-colors focus:outline-none focus:ring-2 focus:ring-accent/30"
               title="Call Us"
             >

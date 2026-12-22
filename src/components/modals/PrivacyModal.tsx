@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { X, Shield } from 'lucide-react';
 
 interface PrivacyModalProps {
@@ -9,11 +10,13 @@ interface PrivacyModalProps {
 
 export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onClose }) => {
   const { lang } = useApp();
+  const dialogRef = useModalAccessibility(isOpen, onClose);
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-2xl bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 max-h-[90vh] flex flex-col text-text">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'} tabIndex={-1} className="relative w-full max-w-2xl bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 max-h-[90vh] flex flex-col text-text">
 
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface shrink-0">
           <div className="flex items-center gap-2">
@@ -23,7 +26,9 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onClose }) =
             </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
             className="p-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-text-muted hover:text-text transition-colors"
           >
             <X className="w-5 h-5" />

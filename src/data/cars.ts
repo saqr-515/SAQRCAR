@@ -157,7 +157,7 @@ export const carsData: Car[] = [
     engineEn: '5.6L V8 (400 HP)',
     drivetrainAr: 'دفع رباعي ذكي All-Mode 4WD',
     drivetrainEn: 'All-Mode 4WD',
-    locationAr: 'نابلس · فرع رفقا',
+    locationAr: 'نابلس · فرع رفيديا',
     locationEn: 'Nablus · Rafidia Branch',
     conditionTagAr: 'جديد - وكالة',
     conditionTagEn: 'Brand New',

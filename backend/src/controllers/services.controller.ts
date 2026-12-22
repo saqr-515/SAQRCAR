@@ -1,40 +1,37 @@
-import { Request, Response, NextFunction } from 'express';
-import { readDB, writeDB } from '../config/db';
-import { z } from 'zod';
+import { randomUUID } from 'crypto';
+import { NextFunction, Request, Response } from 'express';
+import { updateDB } from '../config/db';
+import { serviceInquirySchema, validationErrorResponse } from '../validation';
 
-const serviceInquirySchema = z.object({
-  fullName: z.string().min(2),
-  phone: z.string().min(8),
-  location: z.string().min(2),
-  actionType: z.string(),
-  date: z.string().optional(),
-  notes: z.string().optional()
-});
-
-export const createServiceInquiry = async (req: Request, res: Response, next: NextFunction) => {
+export const createServiceInquiry = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = serviceInquirySchema.safeParse(req.body);
     if (!validation.success) {
-      return res.status(400).json({ success: false, errors: validation.error.errors });
+      return res.status(400).json(validationErrorResponse(validation.error));
     }
 
-    const db = await readDB();
-    const newInquiry = {
-      id: 'srv_' + Date.now(),
-      ...validation.data,
-      status: 'PENDING',
-      createdAt: new Date().toISOString()
-    };
+    const inquiry = await updateDB((db) => {
+      const newInquiry = {
+        id: `srv_${randomUUID()}`,
+        ...validation.data,
+        notes: validation.data.notes ?? '',
+        status: 'PENDING',
+        createdAt: new Date().toISOString()
+      };
+      db.services.push(newInquiry);
+      return newInquiry;
+    });
 
-    db.services.push(newInquiry);
-    await writeDB(db);
-
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Service inquiry submitted successfully',
-      data: newInquiry
+      data: inquiry
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
