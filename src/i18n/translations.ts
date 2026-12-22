@@ -85,8 +85,8 @@ export const translations = {
     filterResetBtn: 'إعادة ضبط التصفية',
 
     // Car Card
-    cardTotalCurrency: 'ر.س',
-    cardPerMonth: 'ر.س / شهرياً',
+    cardTotalCurrency: 'شيكل ₪',
+    cardPerMonth: 'شيكل ₪ / شهرياً',
     cardOr: 'أو',
     cardTotalPrice: 'السعر الكلي',
     cardDetails: 'التفاصيل',
@@ -237,8 +237,8 @@ export const translations = {
     filterResetBtn: 'Reset Filters',
 
     // Car Card
-    cardTotalCurrency: 'SAR',
-    cardPerMonth: 'SAR / mo',
+    cardTotalCurrency: 'ILS ₪',
+    cardPerMonth: 'ILS ₪ / mo',
     cardOr: 'or',
     cardTotalPrice: 'Total Price',
     cardDetails: 'Details',

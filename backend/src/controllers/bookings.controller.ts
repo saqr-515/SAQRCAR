@@ -1,50 +1,48 @@
-import { Request, Response, NextFunction } from 'express';
-import { readDB, writeDB } from '../config/db';
-import { z } from 'zod';
+import { randomUUID } from 'crypto';
+import { NextFunction, Request, Response } from 'express';
+import { updateDB } from '../config/db';
+import { bookingSchema, validationErrorResponse } from '../validation';
 
-const bookingSchema = z.object({
-  carId: z.string(),
-  fullName: z.string().min(2),
-  phone: z.string().min(8),
-  pickupLocation: z.string().min(2),
-  notes: z.string().optional()
-});
-
-export const createBooking = async (req: Request, res: Response, next: NextFunction) => {
+export const createBooking = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = bookingSchema.safeParse(req.body);
     if (!validation.success) {
-      return res.status(400).json({ success: false, errors: validation.error.errors });
+      return res.status(400).json(validationErrorResponse(validation.error));
     }
 
-    const { carId, fullName, phone, pickupLocation, notes } = validation.data;
-    const db = await readDB();
+    const booking = await updateDB((db) => {
+      const car = db.cars.find((item) => item.id === validation.data.carId);
+      if (!car) return null;
 
-    const car = db.cars.find(c => c.id === carId);
-    if (!car) {
-      return res.status(404).json({ success: false, message: 'Selected car not found' });
+      const newBooking = {
+        id: `book_${randomUUID()}`,
+        ...validation.data,
+        notes: validation.data.notes ?? '',
+        status: 'PENDING',
+        createdAt: new Date().toISOString()
+      };
+      db.bookings.push(newBooking);
+      return newBooking;
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        code: 'CAR_NOT_FOUND',
+        message: 'Selected car not found'
+      });
     }
 
-    const newBooking = {
-      id: 'book_' + Date.now(),
-      carId,
-      fullName,
-      phone,
-      pickupLocation,
-      notes: notes || '',
-      status: 'PENDING',
-      createdAt: new Date().toISOString()
-    };
-
-    db.bookings.push(newBooking);
-    await writeDB(db);
-
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Booking request created successfully',
-      data: newBooking
+      data: booking
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

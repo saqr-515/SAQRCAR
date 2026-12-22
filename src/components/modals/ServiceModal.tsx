@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
+import { createServiceInquiry } from '../../services/api';
 
 interface ServiceModalProps {
   actionType: 'test-drive' | 'quote' | 'showroom' | 'maintenance' | 'financing' | null;
@@ -8,24 +10,49 @@ interface ServiceModalProps {
 }
 
 export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose }) => {
-  const { t } = useApp();
-  if (!actionType) return null;
+  const { t, lang } = useApp();
+  const dialogRef = useModalAccessibility(Boolean(actionType), onClose);
 
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [formData, setFormData] = useState({
     fullName: '',
     phone: '',
-    location: 'Riyadh Branch - King Fahd Rd',
+    location: 'رام الله · الفرع الرئيسي',
     notes: ''
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  if (!actionType) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitted(true);
-    setTimeout(() => {
-      onClose();
-      setIsSubmitted(false);
-    }, 2000);
+    setIsSubmitting(true);
+    setErrorMessage('');
+
+    try {
+      await createServiceInquiry({
+        fullName: formData.fullName.trim(),
+        phone: formData.phone.trim(),
+        location: formData.location,
+        actionType,
+        notes: formData.notes.trim() || undefined
+      });
+      setIsSubmitted(true);
+      setTimeout(() => {
+        onClose();
+        setIsSubmitted(false);
+      }, 2000);
+    } catch {
+      setErrorMessage(
+        lang === 'ar'
+          ? 'تعذّر إرسال الطلب. تأكد من تشغيل الخادم وحاول مرة أخرى.'
+          : 'Could not send the request. Check that the server is running and try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const getTitle = () => {
@@ -40,10 +67,12 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-md bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 p-6 text-text">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={getTitle()} tabIndex={-1} className="relative w-full max-w-md bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 p-6 text-text">
 
         <button
+          type="button"
           onClick={onClose}
+          aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
           className="absolute top-4 ltr:right-4 rtl:left-4 p-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-text-muted hover:text-text transition-colors"
         >
           <X className="w-5 h-5" />
@@ -68,10 +97,12 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
 
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block font-semibold text-text mb-1">{t('serviceFullName')}</label>
+                <label htmlFor="service-full-name" className="block font-semibold text-text mb-1">{t('serviceFullName')}</label>
                 <input
+                  id="service-full-name"
                   type="text"
                   required
+                  autoComplete="name"
                   placeholder="..."
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
@@ -80,10 +111,13 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
               </div>
 
               <div>
-                <label className="block font-semibold text-text mb-1">{t('servicePhone')}</label>
+                <label htmlFor="service-phone" className="block font-semibold text-text mb-1">{t('servicePhone')}</label>
                 <input
+                  id="service-phone"
                   type="tel"
                   required
+                  autoComplete="tel"
+                  inputMode="tel"
                   placeholder="05xxxxxxxx"
                   dir="ltr"
                   value={formData.phone}
@@ -93,21 +127,23 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
               </div>
 
               <div>
-                <label className="block font-semibold text-text mb-1">{t('serviceBranch')}</label>
+                <label htmlFor="service-branch" className="block font-semibold text-text mb-1">{t('serviceBranch')}</label>
                 <select
+                  id="service-branch"
                   value={formData.location}
                   onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                   className="w-full bg-bg border border-border text-text px-3 py-2 rounded focus:outline-none focus:border-accent"
                 >
-                  <option value="Riyadh Branch - King Fahd Rd">الرياض - طريق الملك فهد</option>
-                  <option value="Jeddah Branch - Corniche">جدة - الكورنيش</option>
-                  <option value="Khobar Branch - Dhahran">الخبر - الظهران</option>
+                  <option value="رام الله · الفرع الرئيسي">رام الله · الفرع الرئيسي (Ramallah)</option>
+                  <option value="غزة · فرع الجلاء">غزة · فرع الجلاء (Gaza)</option>
+                  <option value="نابلس · فرع رفيديا">نابلس · فرع رفيديا (Nablus)</option>
                 </select>
               </div>
 
               <div>
-                <label className="block font-semibold text-text mb-1">{t('serviceNotes')}</label>
+                <label htmlFor="service-notes" className="block font-semibold text-text mb-1">{t('serviceNotes')}</label>
                 <textarea
+                  id="service-notes"
                   rows={3}
                   placeholder="..."
                   value={formData.notes}
@@ -115,6 +151,12 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
                   className="w-full bg-bg border border-border text-text placeholder-text-muted p-2 rounded focus:outline-none focus:border-accent"
                 ></textarea>
               </div>
+
+              {errorMessage && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {errorMessage}
+                </p>
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
@@ -126,7 +168,8 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded bg-accent hover:bg-accent-hover text-white font-bold transition-colors shadow-sm"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded bg-accent hover:bg-accent-hover text-white font-bold transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {t('serviceSend')}
                 </button>

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Car } from '../../types/car';
 import { X, Check } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 
 interface CarDetailsModalProps {
   car: Car | null;
@@ -11,9 +12,14 @@ interface CarDetailsModalProps {
 
 export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ car, onClose, onBook }) => {
   const { t, lang } = useApp();
-  if (!car) return null;
-
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const dialogRef = useModalAccessibility(Boolean(car), onClose);
+
+  useEffect(() => {
+    setActiveImageIndex(0);
+  }, [car?.id]);
+
+  if (!car) return null;
 
   const images = car.gallery && car.gallery.length > 0 ? car.gallery : [car.image];
   const activeImage = images[activeImageIndex] || car.image;
@@ -33,7 +39,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ car, onClose, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 max-h-[90vh] flex flex-col text-text">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={lang === 'en' ? car.nameEn : car.nameAr} tabIndex={-1} className="relative w-full max-w-4xl bg-surface border border-border rounded-xl shadow-xl overflow-hidden my-6 max-h-[90vh] flex flex-col text-text">
 
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-surface shrink-0">
@@ -42,9 +48,10 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ car, onClose, 
             <h2 className="text-lg font-bold text-text line-clamp-1">{carName}</h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-text-muted hover:text-text transition-colors"
-            aria-label="Close"
+            aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
           >
             <X className="w-5 h-5" />
           </button>
@@ -77,7 +84,10 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ car, onClose, 
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {images.map((img, idx) => (
                   <button
+                    type="button"
                     key={idx}
+                    aria-label={`${carName} ${idx + 1}`}
+                    aria-pressed={activeImageIndex === idx}
                     onClick={() => setActiveImageIndex(idx)}
                     className={`relative w-20 h-14 rounded overflow-hidden border transition-all shrink-0 ${
                       activeImageIndex === idx ? 'border-accent ring-2 ring-accent/20' : 'border-border opacity-70 hover:opacity-100'

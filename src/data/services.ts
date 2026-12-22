@@ -5,7 +5,7 @@ export const servicesData: ServiceItem[] = [
     id: 'srv-1',
     titleAr: 'حجز تجربة قيادة',
     titleEn: 'Book Test Drive',
-    descriptionAr: 'اختبر أداء وفخامة سيارات المملكة بنفسك. احجز موعد تجربة قيادة مجانية في صالات العرض.',
+    descriptionAr: 'اختبر أداء وفخامة سيارات SAQR بنفسك. احجز موعد تجربة قيادة مجانية في صالات العرض.',
     descriptionEn: 'Experience the performance and luxury yourself. Book a free test drive appointment at our showrooms.',
     iconName: 'Car',
     actionType: 'test-drive'
@@ -15,7 +15,7 @@ export const servicesData: ServiceItem[] = [
     titleAr: 'طلب عرض سعر وتمويل',
     titleEn: 'Request Quote & Financing',
     descriptionAr: 'احصل على عروض أسعار مخصصة وبرامج تمويلية ميسرة بالتعاون مع كبرى البنوك المعتمدة.',
-    descriptionEn: 'Get customized price quotes and easy financing programs in partnership with top Saudi banks.',
+    descriptionEn: 'Get customized price quotes and easy financing programs in partnership with accredited banks in Palestine.',
     iconName: 'CreditCard',
     actionType: 'quote'
   },
@@ -23,7 +23,7 @@ export const servicesData: ServiceItem[] = [
     id: 'srv-3',
     titleAr: 'ابحث عن صالة عرض وخدمة',
     titleEn: 'Find Showroom & Service Center',
-    descriptionAr: 'تعرف على أقرب صالة عرض ومحطة صيانة معتمدة لشركة المملكة للسيارات في مدينتك.',
+    descriptionAr: 'تعرف على أقرب صالة عرض ومحطة صيانة معتمدة لـ SAQR للسيارات في مدينتك.',
     descriptionEn: 'Locate the nearest authorized showroom and service center in your city.',
     iconName: 'MapPin',
     actionType: 'showroom'

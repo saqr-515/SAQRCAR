@@ -1,24 +1,52 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { carsData } from '../../data/cars';
 import { Car, CarCategory, FilterOptions } from '../../types/car';
 import { CarCard } from './CarCard';
 import { CategoryFilter } from './CategoryFilter';
 import { SlidersHorizontal, RotateCcw, X, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { fetchCars } from '../../services/api';
 
 interface CarsGridProps {
   onSelectCar: (car: Car) => void;
   onBookCar: (car: Car) => void;
   externalSearchParams?: { brand: string; category: CarCategory; maxPrice: string; query: string } | null;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
 }
 
 export const CarsGrid: React.FC<CarsGridProps> = ({
   onSelectCar,
   onBookCar,
-  externalSearchParams
+  externalSearchParams,
+  searchQuery,
+  onSearchChange
 }) => {
   const { t, lang } = useApp();
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  // Start with the bundled catalogue so the page never flashes empty or
+  // changes layout while the API request is in flight. If the API is
+  // unavailable, these same eight cars remain as the fallback.
+  const [cars, setCars] = useState<Car[]>(carsData);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchCars()
+      .then((apiCars) => {
+        if (!cancelled && Array.isArray(apiCars) && apiCars.length > 0) {
+          setCars(apiCars);
+        }
+      })
+      .catch(() => {
+        // Keep the bundled fallback catalogue; no visual error state is
+        // introduced into the existing design.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Filter state
   const [filters, setFilters] = useState<FilterOptions>({
@@ -36,7 +64,7 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
   });
 
   // Sync external search params
-  React.useEffect(() => {
+  useEffect(() => {
     if (externalSearchParams) {
       setFilters((prev) => ({
         ...prev,
@@ -48,9 +76,16 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
     }
   }, [externalSearchParams]);
 
+  // Sync controlled search query from parent (if provided)
+  React.useEffect(() => {
+    if (searchQuery !== undefined) {
+      setFilters((prev) => (prev.searchQuery === searchQuery ? prev : { ...prev, searchQuery }));
+    }
+  }, [searchQuery]);
+
   // Derived filtered & sorted cars list
   const filteredCars = useMemo(() => {
-    return carsData.filter((car) => {
+    return cars.filter((car) => {
       if (filters.category !== 'الكل' && car.category !== filters.category) return false;
       if (filters.brand !== 'الكل' && car.brandAr !== filters.brand && car.brandEn !== filters.brand) return false;
       if (filters.transmission !== 'الكل' && car.transmission !== filters.transmission) return false;
@@ -74,10 +109,18 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
         case 'price-desc': return b.price - a.price;
         case 'mileage-asc': return a.mileage - b.mileage;
         case 'year-desc': return b.year - a.year;
-        default: return 0; // 'latest'
+        default: {
+          // 'latest' uses createdAt when the API provides it. The bundled
+          // fallback has no trustworthy creation dates, so it preserves
+          // its existing catalogue order instead of inventing dates.
+          const aTime = a.createdAt ? Date.parse(a.createdAt) : Number.NaN;
+          const bTime = b.createdAt ? Date.parse(b.createdAt) : Number.NaN;
+          if (Number.isFinite(aTime) && Number.isFinite(bTime)) return bTime - aTime;
+          return 0;
+        }
       }
     });
-  }, [filters]);
+  }, [cars, filters]);
 
   const resetFilters = () => {
     setFilters({
@@ -107,7 +150,7 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
     return count;
   }, [filters]);
 
-  const renderFilterPanel = () => (
+  const renderFilterPanel = (idSuffix: string) => (
     <div className="space-y-6 text-text">
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-border">
@@ -128,8 +171,9 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
 
       {/* Brand Filter */}
       <div>
-        <label className="block text-xs font-semibold text-text mb-2">{t('filterBrand')}</label>
+        <label htmlFor={`filter-brand-${idSuffix}`} className="block text-xs font-semibold text-text mb-2">{t('filterBrand')}</label>
         <select
+          id={`filter-brand-${idSuffix}`}
           value={filters.brand}
           onChange={(e) => setFilters({ ...filters, brand: e.target.value })}
           className="w-full bg-bg border border-border text-text px-3 py-2 rounded text-xs focus:outline-none focus:border-accent"
@@ -150,11 +194,12 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
         <div className="flex items-center justify-between text-xs font-semibold text-text mb-2">
           <span>{t('filterMaxPrice')}</span>
           <span className="text-accent font-bold tabular-nums">
-            {filters.maxPrice >= 1000000 ? (lang === 'en' ? 'All' : 'الكل') : `${filters.maxPrice.toLocaleString()} SAR`}
+            {filters.maxPrice >= 1000000 ? (lang === 'en' ? 'All' : 'الكل') : `${filters.maxPrice.toLocaleString()} ${lang === 'en' ? 'ILS ₪' : 'شيكل ₪'}`}
           </span>
         </div>
         <input
           type="range"
+          aria-label={t('filterMaxPrice')}
           min="100000"
           max="1000000"
           step="25000"
@@ -163,8 +208,8 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
           className="w-full accent-accent cursor-pointer"
         />
         <div className="flex justify-between text-[11px] text-text-muted mt-1 tabular-nums">
-          <span>100,000 SAR</span>
-          <span>1,000,000 SAR</span>
+          <span>100,000 ₪</span>
+          <span>1,000,000 ₪</span>
         </div>
       </div>
 
@@ -221,8 +266,9 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
 
       {/* Condition Tag */}
       <div>
-        <label className="block text-xs font-semibold text-text mb-2">{t('filterCondition')}</label>
+        <label htmlFor={`filter-condition-${idSuffix}`} className="block text-xs font-semibold text-text mb-2">{t('filterCondition')}</label>
         <select
+          id={`filter-condition-${idSuffix}`}
           value={filters.condition}
           onChange={(e) => setFilters({ ...filters, condition: e.target.value })}
           className="w-full bg-bg border border-border text-text px-3 py-2 rounded text-xs focus:outline-none focus:border-accent"
@@ -258,9 +304,13 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
             <Search className="absolute ltr:left-3 rtl:right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
             <input
               type="text"
+              aria-label={t('filterSearchPlaceholder')}
               placeholder={t('filterSearchPlaceholder')}
               value={filters.searchQuery}
-              onChange={(e) => setFilters({ ...filters, searchQuery: e.target.value })}
+              onChange={(e) => {
+                setFilters({ ...filters, searchQuery: e.target.value });
+                onSearchChange?.(e.target.value);
+              }}
               className="w-full bg-bg border border-border text-text placeholder-text-muted ltr:pl-9 ltr:pr-3 rtl:pr-9 rtl:pl-3 py-2 rounded text-xs focus:outline-none focus:border-accent"
             />
           </div>
@@ -283,8 +333,9 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
 
             {/* Sort Dropdown */}
             <div className="flex items-center gap-2">
-              <label className="text-xs text-text-muted hidden sm:inline">{t('filterSortBy')}</label>
+              <label htmlFor="cars-sort" className="text-xs text-text-muted hidden sm:inline">{t('filterSortBy')}</label>
               <select
+                id="cars-sort"
                 value={filters.sortBy}
                 onChange={(e) => setFilters({ ...filters, sortBy: e.target.value as any })}
                 className="bg-bg border border-border text-text px-3 py-2 rounded text-xs focus:outline-none focus:border-accent font-medium"
@@ -306,7 +357,7 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
 
           {/* Desktop Sidebar Filter Panel */}
           <aside className="hidden lg:block bg-surface p-5 rounded-lg border border-border shadow-subtle sticky top-24">
-            {renderFilterPanel()}
+            {renderFilterPanel('desktop')}
           </aside>
 
           {/* Results Grid */}
@@ -360,7 +411,7 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
               </button>
             </div>
 
-            {renderFilterPanel()}
+            {renderFilterPanel('mobile')}
 
             <div className="pt-4 border-t border-border">
               <button

@@ -1,10 +1,11 @@
 {
-  "name": "al-mamlaka-cars",
+  "name": "saqrcar",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },
@@ -22,5 +23,7 @@
     "tailwindcss": "^3.4.3",
     "typescript": "^5.4.5",
     "vite": "^5.3.1"
-  }
+  },
+  "description": "SAQR Cars by mohammad · SAQR — bilingual car showroom for Palestine, prices in ILS (₪).",
+  "author": "mohammad · SAQR"
 }
