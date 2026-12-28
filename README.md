@@ -14,7 +14,9 @@ The storefront design, layout, colours, spacing, and section order are preserved
 - PostgreSQL-backed cars, booking leads, service leads, notifications, admin sessions, audit log, and rate limits.
 - Protected Dashboard at `/admin` for overview, car management, lead status/notes, and notifications.
 - Booking/service reference numbers issued only after a lead is saved.
-- Bundled eight-car display fallback if the database is unavailable; lead writes fail clearly instead of pretending to save.
+- Cars are loaded only from the database, with loading, empty, and error/retry states. No bundled cars are shown if the database is unavailable, and lead writes fail clearly instead of pretending to save.
+- Dashboard-managed site settings for branches, phone numbers, and the hero availability line, seeded with the previous values.
+- Dashboard car image upload (JPEG/PNG/WebP up to 2 MB, stored with the car in PostgreSQL) alongside the image URL option.
 - Optional webhook and/or Resend email alerts, with Dashboard notifications as the reliable record.
 - Customer phone OTP remains disabled until a real provider is configured.
 
@@ -25,7 +27,6 @@ The storefront design, layout, colours, spacing, and section order are preserved
 - Database: PostgreSQL through `DATABASE_URL` or `NETLIFY_DB_URL`.
 - Migrations/seed: `netlify/database/migrations/`.
 - Dashboard: `src/admin/`, served at `/admin` and intentionally not linked from the storefront.
-- Legacy Express/JSON code in `backend/` is a local prototype reference only, not the production API.
 
 Production uses same-origin `/api/*` by default and never calls `localhost`. `VITE_API_URL` is only an explicit local-development override. The build checks the production bundle and fails if a localhost API endpoint is present.
 
@@ -49,11 +50,11 @@ Server variables are set in Netlify, never committed:
 - Temporary Production setup only: `SAQRCAR_AUTO_MIGRATE=true` for one `/api/health` migration request, then remove it and redeploy
 - `ADMIN_USERNAME`
 - `ADMIN_PASSWORD_HASH` (optional if the one-time Dashboard setup below is used)
-- Temporary Production setup only: `SAQRCAR_ADMIN_SETUP=true` while creating the first Dashboard password, then remove it and redeploy
+- Temporary Production setup only: `SAQRCAR_ADMIN_SETUP=true` plus `SAQRCAR_ADMIN_SETUP_TOKEN` (a strong random value you create and keep private) while creating the first Dashboard password, then remove both and redeploy
 - `ADMIN_SESSION_SECRET`
 - Optional notification variables: `NOTIFICATION_WEBHOOK_URL`, `NOTIFICATION_WEBHOOK_SECRET`, `RESEND_API_KEY`, `NOTIFICATION_EMAIL_FROM`, `NOTIFICATION_EMAIL_TO`
 
-Preferred first-time Dashboard setup: set `SAQRCAR_ADMIN_SETUP=true` in Netlify Production only, deploy, open `/admin`, create a password of at least 12 characters, then remove the flag and redeploy. The server stores only a scrypt hash in PostgreSQL. Setup is unavailable when `ADMIN_PASSWORD_HASH` or a database password already exists.
+Preferred first-time Dashboard setup: set `SAQRCAR_ADMIN_SETUP=true` and `SAQRCAR_ADMIN_SETUP_TOKEN` (a strong random value you create yourself; never commit or share it) in Netlify Production only, deploy, open `/admin`, enter the setup token and create a password of at least 12 characters, then remove both variables and redeploy. Setup fails closed when the token variable is unset or the submitted token does not match. The server stores only a scrypt hash in PostgreSQL. Setup is unavailable when `ADMIN_PASSWORD_HASH` or a database password already exists.
 
 Alternatively, generate an admin password hash locally:
 

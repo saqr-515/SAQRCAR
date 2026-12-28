@@ -9,7 +9,7 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ onNavigateAbout, onNavigateTerms, onNavigatePrivacy }) => {
-  const { t, lang } = useApp();
+  const { t, lang, settings } = useApp();
 
   return (
     <footer id="contact" className="bg-slate-900 text-slate-300 border-t border-slate-800 text-xs pt-12 pb-8">
@@ -71,14 +71,18 @@ export const Footer: React.FC<FooterProps> = ({ onNavigateAbout, onNavigateTerms
               {t('footerContact')}
             </h3>
             <ul className="space-y-2.5 text-slate-400">
-              <li className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-accent shrink-0" />
-                <span>{lang === 'ar' ? 'فلسطين' : 'Palestine'}</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-accent shrink-0" />
-                <span dir="ltr" className="tabular-nums font-semibold text-slate-200">+972 595 059 323</span>
-              </li>
+              {settings.branches.map((branch) => (
+                <li key={`${branch.nameAr}-${branch.nameEn}`} className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-accent shrink-0" />
+                  <span>{lang === 'ar' ? branch.nameAr : branch.nameEn}</span>
+                </li>
+              ))}
+              {settings.phoneNumbers.map((phone) => (
+                <li key={phone} className="flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-accent shrink-0" />
+                  <a href={`tel:${phone.replace(/[^+0-9]/g, '')}`} dir="ltr" className="tabular-nums font-semibold text-slate-200 hover:text-white transition-colors">{phone}</a>
+                </li>
+              ))}
               <li className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-accent shrink-0" />
                 <span dir="ltr" className="text-slate-200">mohammeddebes71@gmail.com</span>

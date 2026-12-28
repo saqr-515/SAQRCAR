@@ -10,7 +10,6 @@ This guide covers the production API, Dashboard, database, notifications, deploy
 - Database: PostgreSQL accessed with the `pg` driver.
 - Migrations and initial catalogue seed: `netlify/database/migrations/`.
 - Lead notifications: always stored in the `notifications` table and shown in the Dashboard. Webhook/email delivery is optional.
-- Legacy `backend/` Express/JSON code is a local prototype reference only. It is not the production API and must not be used for production customer leads.
 
 The production frontend calls `/api/*` on the same Netlify origin by default. It does not call `localhost`. `VITE_API_URL` is only for explicit local development against a separate API server. The production build runs a bundle check that fails if a localhost API endpoint is present.
 
@@ -43,19 +42,20 @@ Use a pooled connection string for the Function runtime when the provider offers
 | `ADMIN_USERNAME` | Dashboard username. There is no public signup. |
 | `ADMIN_PASSWORD_HASH` | Optional scrypt hash generated locally. If set, it takes priority over the database setup password. Never store the plaintext password. |
 | `SAQRCAR_ADMIN_SETUP` | Temporary Production-only flag. Set to `true` only while creating the first Dashboard password in `/admin`, then remove it and redeploy. |
+| `SAQRCAR_ADMIN_SETUP_TOKEN` | Temporary Production-only secret required for first-password setup. Create a strong random value yourself, enter it in the `/admin` setup form, then remove it and redeploy. Setup fails closed when it is unset. Never commit or share the value. |
 | `ADMIN_SESSION_SECRET` | Random secret of at least 32 characters used to sign session tokens. |
 
 ### One-time Dashboard password setup
 
 Use this when `ADMIN_USERNAME` and `ADMIN_SESSION_SECRET` are set but `ADMIN_PASSWORD_HASH` is not:
 
-1. In Netlify, set `SAQRCAR_ADMIN_SETUP=true` for the **Production** context only.
+1. In Netlify, set `SAQRCAR_ADMIN_SETUP=true` and `SAQRCAR_ADMIN_SETUP_TOKEN` (a strong random value you create yourself) for the **Production** context only.
 2. Merge/deploy Production.
-3. Open `/admin` over HTTPS and create a password of at least 12 characters by entering it twice. The server stores only a scrypt hash in the `admin_settings` PostgreSQL table and signs the admin in.
-4. Remove `SAQRCAR_ADMIN_SETUP` from Netlify and redeploy Production.
+3. Open `/admin` over HTTPS, enter the setup token, and create a password of at least 12 characters by entering it twice. The server stores only a scrypt hash in the `admin_settings` PostgreSQL table and signs the admin in.
+4. Remove `SAQRCAR_ADMIN_SETUP` and `SAQRCAR_ADMIN_SETUP_TOKEN` from Netlify and redeploy Production.
 5. Sign out and sign in again with `ADMIN_USERNAME` and the new password to verify login after the flag is removed. Confirm `/api/health` reports `"adminConfigured": true`.
 
-Setup is rate-limited and requires the Dashboard CSRF header. It is disabled unless the flag is exactly `true`. It cannot run when `ADMIN_PASSWORD_HASH` is set or when a database password hash already exists, so it cannot reset an existing password. The `admin_settings` table is created idempotently by the setup/login/health path and is also included as a migration file; creating it does not re-seed cars or modify leads.
+Setup is rate-limited, requires the Dashboard CSRF header, and requires the submitted setup token to match `SAQRCAR_ADMIN_SETUP_TOKEN`. It is disabled unless the flag is exactly `true`, and fails closed when the token variable is unset. It cannot run when `ADMIN_PASSWORD_HASH` is set or when a database password hash already exists, so it cannot reset an existing password. The `admin_settings` table is created idempotently by the setup/login/health path and is also included as a migration file; creating it does not re-seed cars or modify leads.
 
 Alternatively, generate the password hash locally:
 
@@ -99,7 +99,7 @@ Do not set `VITE_API_URL` to a localhost address in Netlify. The build bundle ch
 2. Confirm plan, credits, backups, and data-retention expectations before enabling a paid/credit-consuming database.
 3. For external Postgres, either run `npm run db:apply` once with `DATABASE_URL` set in the shell, or use the temporary auto-migration flow below after the production deploy.
 4. For Netlify Database, intentionally enable/install it according to Netlify's current documentation, then deploy so the migration in `netlify/database/migrations/` is applied.
-5. Set `ADMIN_USERNAME` and `ADMIN_SESSION_SECRET`, plus either `ADMIN_PASSWORD_HASH` or the temporary `SAQRCAR_ADMIN_SETUP=true` Production flag for first-time password creation.
+5. Set `ADMIN_USERNAME` and `ADMIN_SESSION_SECRET`, plus either `ADMIN_PASSWORD_HASH` or the temporary `SAQRCAR_ADMIN_SETUP=true` flag and `SAQRCAR_ADMIN_SETUP_TOKEN` secret in Production for first-time password creation.
 6. Deploy and check `GET /api/health`. After password setup it should report `"database": "connected"` and `"adminConfigured": true` without exposing secrets.
 7. Open `/admin`, create the password if using setup, remove the setup flag and redeploy, sign in, confirm the eight seeded cars, then submit one controlled test booking from the storefront and verify the reference, Dashboard lead, and notification.
 8. Delete or cancel the controlled test lead according to the business record policy.
@@ -124,20 +124,22 @@ Auto-migration is disabled unless the flag is exactly `true`. It runs in one tra
 Open `/admin` directly. Features:
 
 - Overview counts and recent leads.
-- Car create/edit/delete, archive status, publish toggle, price/installment, bilingual content, image/gallery URLs, features, and specs JSON.
+- Car create/edit/delete, archive status, publish toggle, price/installment, bilingual content, image upload or URL, gallery URLs, features, and specs JSON.
+- Site settings: branches, phone numbers, and the hero availability line. Defaults match the previous hard-coded values and are seeded on first use; edits are stored in the `site_settings` table.
 - Booking and service lead lists.
 - Lead status: `new`, `contacted`, `confirmed`, `completed`, `cancelled`.
 - Admin notes per lead.
 - Notifications with read/unread state and external delivery status.
 - Arabic/English toggle with RTL/LTR layout.
 
-Image upload is not included in this phase; use image URLs. Customer phone OTP remains disabled and returns `501 OTP_NOT_CONFIGURED`; it is separate from admin login.
+The main car image can be uploaded as a JPEG, PNG, or WebP file up to 2 MB and is stored with the car in PostgreSQL as a data URL; an image URL can still be used instead. Customer phone OTP remains disabled and returns `501 OTP_NOT_CONFIGURED`; it is separate from admin login.
 
 ## API summary
 
 Public:
 
 - `GET /api/health`
+- `GET /api/settings`
 - `GET /api/cars`
 - `GET /api/cars/:id`
 - `POST /api/bookings`
@@ -147,7 +149,8 @@ Public:
 Admin, session cookie required:
 
 - `GET /api/admin/setup-status`
-- `POST /api/admin/setup` — one-time first-password creation, only while `SAQRCAR_ADMIN_SETUP=true`
+- `POST /api/admin/setup` — one-time first-password creation, only while `SAQRCAR_ADMIN_SETUP=true` and with a matching `SAQRCAR_ADMIN_SETUP_TOKEN`
+- `GET|PUT /api/admin/settings`
 - `POST /api/admin/login`
 - `POST /api/admin/logout`
 - `GET /api/admin/me`
@@ -162,7 +165,7 @@ Admin, session cookie required:
 - `PATCH /api/admin/notifications/:id/read`
 - `POST /api/admin/notifications/read-all`
 
-If the database is absent or unreachable, `GET /api/cars` returns the bundled catalogue with `meta.source = "fallback"` for display only. Booking/service writes fail with `503 DATABASE_NOT_CONFIGURED`; they never return a false success or reference.
+Cars are served only from the database. If it is absent, `GET /api/cars` fails with `503 DATABASE_NOT_CONFIGURED`; if it is unreachable, it fails with `503 DATABASE_UNAVAILABLE`, and the storefront shows an error state with retry instead of stale cars. `GET /api/settings` returns Dashboard settings, or the seeded label defaults when the database is unavailable. Booking/service writes fail with `503 DATABASE_NOT_CONFIGURED`; they never return a false success or reference.
 
 ## Local development and checks
 
@@ -181,9 +184,9 @@ npm run check:bundle
 
 1. Review the pull request and Deploy Preview.
 2. Confirm no `VITE_API_URL` localhost override exists in Netlify.
-3. Confirm database and admin variables are set for the intended deploy context. If auto-migration is needed, set `SAQRCAR_AUTO_MIGRATE=true` for Production only before or at merge time. If first-time Dashboard password setup is needed, set `SAQRCAR_ADMIN_SETUP=true` for Production only.
+3. Confirm database and admin variables are set for the intended deploy context. If auto-migration is needed, set `SAQRCAR_AUTO_MIGRATE=true` for Production only before or at merge time. If first-time Dashboard password setup is needed, set `SAQRCAR_ADMIN_SETUP=true` and `SAQRCAR_ADMIN_SETUP_TOKEN` for Production only.
 4. Merge to `main` only after review. Netlify then publishes production from `main`.
-5. Request `/api/health` once, verify the migration status and `/api/cars`, then remove `SAQRCAR_AUTO_MIGRATE` and redeploy before the controlled lead test. After creating the Dashboard password, remove `SAQRCAR_ADMIN_SETUP`, redeploy, and verify login again.
+5. Request `/api/health` once, verify the migration status and `/api/cars`, then remove `SAQRCAR_AUTO_MIGRATE` and redeploy before the controlled lead test. After creating the Dashboard password, remove `SAQRCAR_ADMIN_SETUP` and `SAQRCAR_ADMIN_SETUP_TOKEN`, redeploy, and verify login again.
 6. Verify the storefront, `/admin`, car catalogue source, and one controlled lead.
 7. Monitor Function logs and database usage/credits after launch.
 
@@ -196,9 +199,9 @@ Rollback options:
 
 ## Known limits in this phase
 
-- No image upload/storage management; Dashboard accepts image URLs.
+- Uploaded car images are stored in PostgreSQL as data URLs (JPEG/PNG/WebP, up to 2 MB each); there is no separate media library or image resizing.
 - No customer accounts or real OTP provider.
 - No payment, deposit, financing approval, or calendar double-booking prevention.
 - External notifications are best-effort after the lead is saved; Dashboard notifications are the reliable record.
 - Deploy Preview links are public. If Netlify Database previews copy production data, treat preview links as sensitive and do not share them publicly.
-- Real inventory, photos, branch details, privacy/terms review, custom domain, analytics, and monitoring remain business/operations tasks.
+- Real inventory, photos, privacy/terms review, custom domain, analytics, and monitoring remain business/operations tasks. Branch and phone details are maintained in Dashboard site settings.

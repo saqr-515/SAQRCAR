@@ -1,11 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { carsData } from '../../data/cars';
 import { Car, CarCategory, FilterOptions } from '../../types/car';
 import { CarCard } from './CarCard';
 import { CategoryFilter } from './CategoryFilter';
 import { SlidersHorizontal, RotateCcw, X, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { fetchCarsWithSource } from '../../services/api';
+import { fetchCars } from '../../services/api';
 
 interface CarsGridProps {
   onSelectCar: (car: Car) => void;
@@ -24,32 +23,33 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
 }) => {
   const { t, lang } = useApp();
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
-  // Start with the bundled catalogue so the page never flashes empty or
-  // changes layout while the API request is in flight. If the API is
-  // unavailable, these same eight cars remain as the fallback.
-  const [cars, setCars] = useState<Car[]>(carsData);
+  // Cars come only from the database API. Until it answers the grid shows a
+  // loading state; on failure it shows an error with retry, and an empty
+  // published catalogue shows the empty state. No bundled cars are shown.
+  const [cars, setCars] = useState<Car[]>([]);
+  const [carsState, setCarsState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setCarsState('loading');
 
-    fetchCarsWithSource()
-      .then(({ cars: apiCars, source }) => {
-        // A database response is authoritative, including an intentionally
-        // empty published catalogue. Fallback data only replaces the bundled
-        // catalogue when it contains cars.
-        if (!cancelled && (source === 'database' || apiCars.length > 0)) {
-          setCars(apiCars);
-        }
+    fetchCars()
+      .then((apiCars) => {
+        if (cancelled) return;
+        setCars(Array.isArray(apiCars) ? apiCars : []);
+        setCarsState('ready');
       })
       .catch(() => {
-        // Keep the bundled fallback catalogue; no visual error state is
-        // introduced into the existing design.
+        if (cancelled) return;
+        setCars([]);
+        setCarsState('error');
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadCount]);
 
   // Filter state
   const [filters, setFilters] = useState<FilterOptions>({
@@ -113,9 +113,8 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
         case 'mileage-asc': return a.mileage - b.mileage;
         case 'year-desc': return b.year - a.year;
         default: {
-          // 'latest' uses createdAt when the API provides it. The bundled
-          // fallback has no trustworthy creation dates, so it preserves
-          // its existing catalogue order instead of inventing dates.
+          // 'latest' uses createdAt when the API provides it; cars without
+          // a creation date keep their catalogue order.
           const aTime = a.createdAt ? Date.parse(a.createdAt) : Number.NaN;
           const bTime = b.createdAt ? Date.parse(b.createdAt) : Number.NaN;
           if (Number.isFinite(aTime) && Number.isFinite(bTime)) return bTime - aTime;
@@ -365,7 +364,31 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
 
           {/* Results Grid */}
           <main className="lg:col-span-3">
-            {filteredCars.length > 0 ? (
+            {carsState === 'loading' ? (
+              <div className="bg-surface rounded-lg border border-border p-12 text-center my-4" role="status">
+                <p className="text-sm font-semibold text-text-muted">
+                  {lang === 'ar' ? 'جارٍ تحميل السيارات…' : 'Loading cars…'}
+                </p>
+              </div>
+            ) : carsState === 'error' ? (
+              <div className="bg-surface rounded-lg border border-border p-12 text-center my-4" role="alert">
+                <h3 className="text-base font-bold text-text">
+                  {lang === 'ar' ? 'تعذّر تحميل السيارات' : 'Cars could not be loaded'}
+                </h3>
+                <p className="text-xs text-text-muted mt-1 max-w-sm mx-auto leading-relaxed">
+                  {lang === 'ar'
+                    ? 'حدثت مشكلة أثناء جلب السيارات من قاعدة البيانات. حاول مرة أخرى بعد قليل.'
+                    : 'Something went wrong while loading cars from the database. Please try again shortly.'}
+                </p>
+                <button
+                  onClick={() => setReloadCount((count) => count + 1)}
+                  className="mt-4 px-4 py-2 bg-accent hover:bg-accent-hover text-white text-xs font-medium rounded transition-colors inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'حاول مرة أخرى' : 'Try again'}</span>
+                </button>
+              </div>
+            ) : filteredCars.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
                 {filteredCars.map((car) => (
                   <CarCard
@@ -381,9 +404,15 @@ export const CarsGrid: React.FC<CarsGridProps> = ({
                 <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-3 text-text-muted">
                   <Search className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-bold text-text">{t('filterNoResults')}</h3>
+                <h3 className="text-base font-bold text-text">
+                  {cars.length === 0
+                    ? (lang === 'ar' ? 'لا توجد سيارات منشورة حالياً' : 'No cars are published right now')
+                    : t('filterNoResults')}
+                </h3>
                 <p className="text-xs text-text-muted mt-1 max-w-sm mx-auto leading-relaxed">
-                  {t('filterNoResultsDesc')}
+                  {cars.length === 0
+                    ? (lang === 'ar' ? 'ستظهر السيارات هنا فور نشرها من لوحة التحكم.' : 'Cars will appear here as soon as they are published from the Dashboard.')
+                    : t('filterNoResultsDesc')}
                 </p>
                 <button
                   onClick={resetFilters}

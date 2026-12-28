@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { carsData } from '../src/data/cars';
+import { cloneSiteSettings, defaultSiteSettings } from '../src/types/site-settings';
 import {
   ADMIN_COOKIE_NAME,
   clearSessionCookie,
@@ -26,11 +26,15 @@ import {
   leadUpdateSchema,
   phoneLoginSchema,
   serviceInquirySchema,
+  siteSettingsSchema,
   validationErrors,
 } from './validation';
 
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
 const MAX_BODY_BYTES = 128 * 1024;
+// Admin car saves may carry one uploaded image as a data URL (up to 2 MB
+// decoded, about 2.8 MB encoded) plus the rest of the car fields.
+const MAX_ADMIN_CAR_BODY_BYTES = 4 * 1024 * 1024;
 
 export interface HandlerDependencies {
   repository?: Repository | null;
@@ -59,9 +63,9 @@ function failure(status: number, code: string, message: string, errors?: unknown
   return json(status, { success: false, code, message, ...(errors ? { errors } : {}) });
 }
 
-async function readJson(request: Request): Promise<unknown> {
+async function readJson(request: Request, maxBodyBytes: number = MAX_BODY_BYTES): Promise<unknown> {
   const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+  if (new TextEncoder().encode(text).byteLength > maxBodyBytes) {
     const error = new Error('Request body is too large') as Error & { status?: number; code?: string };
     error.status = 413;
     error.code = 'BODY_TOO_LARGE';
@@ -98,6 +102,11 @@ function adminBaseConfig(env: NodeJS.ProcessEnv) {
 
 function adminSetupEnabled(env: NodeJS.ProcessEnv): boolean {
   return env.SAQRCAR_ADMIN_SETUP?.trim().toLowerCase() === 'true';
+}
+
+function adminSetupToken(env: NodeJS.ProcessEnv): string | null {
+  const token = env.SAQRCAR_ADMIN_SETUP_TOKEN?.trim();
+  return token ? token : null;
 }
 
 async function resolveAdminConfig(env: NodeJS.ProcessEnv, repository: Repository | null) {
@@ -186,33 +195,48 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
       });
     }
 
-    if (path === '/api/cars' && method === 'GET') {
+    if (path === '/api/settings' && method === 'GET') {
       if (repository) {
         try {
-          const cars = await repository.listPublicCars();
-          return success(200, cars, { source: 'database' });
+          return success(200, await repository.getSiteSettings(), { source: 'database' });
         } catch {
-          // Display fallback only; lead writes still fail closed below.
+          // Label defaults below keep the header/footer readable; they never
+          // stand in for car inventory.
         }
       }
-      return success(200, carsData, { source: 'fallback' });
+      return success(200, cloneSiteSettings(defaultSiteSettings), { source: 'default' });
+    }
+
+    if (path === '/api/cars' && method === 'GET') {
+      if (!repository) return databaseRequired();
+      try {
+        const cars = await repository.listPublicCars();
+        return success(200, cars, { source: 'database' });
+      } catch {
+        return failure(
+          503,
+          'DATABASE_UNAVAILABLE',
+          'تعذّر تحميل السيارات حالياً. حاول مرة أخرى بعد قليل. / Cars could not be loaded right now. Please try again shortly.',
+        );
+      }
     }
 
     const publicCarMatch = path.match(/^\/api\/cars\/([^/]+)$/);
     if (publicCarMatch && method === 'GET') {
+      if (!repository) return databaseRequired();
       const id = decodeURIComponent(publicCarMatch[1]);
-      if (repository) {
-        try {
-          const car = await repository.getPublicCar(id);
-          if (car) return success(200, car, { source: 'database' });
-        } catch {
-          // Fall through to bundled catalogue.
-        }
+      try {
+        const car = await repository.getPublicCar(id);
+        return car
+          ? success(200, car, { source: 'database' })
+          : failure(404, 'CAR_NOT_FOUND', 'Car not found');
+      } catch {
+        return failure(
+          503,
+          'DATABASE_UNAVAILABLE',
+          'تعذّر تحميل السيارة حالياً. حاول مرة أخرى بعد قليل. / The car could not be loaded right now. Please try again shortly.',
+        );
       }
-      const fallback = carsData.find((car) => car.id === id);
-      return fallback
-        ? success(200, fallback, { source: 'fallback' })
-        : failure(404, 'CAR_NOT_FOUND', 'Car not found');
     }
 
     if (path === '/api/bookings' && method === 'POST') {
@@ -260,7 +284,7 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
       return success(200, {
         adminConfigured,
         setupAvailable: Boolean(
-          repository && base && adminSetupEnabled(env) && !envPasswordHash && !databasePasswordConfigured,
+          repository && base && adminSetupEnabled(env) && adminSetupToken(env) && !envPasswordHash && !databasePasswordConfigured,
         ),
       });
     }
@@ -273,6 +297,10 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
       if (!adminSetupEnabled(env)) {
         return failure(403, 'ADMIN_SETUP_DISABLED', 'Admin setup is not available');
       }
+      const setupToken = adminSetupToken(env);
+      if (!setupToken) {
+        return failure(503, 'ADMIN_SETUP_TOKEN_NOT_CONFIGURED', 'Admin setup is not available');
+      }
       const base = adminBaseConfig(env);
       if (!base) return failure(503, 'ADMIN_NOT_CONFIGURED', 'Admin access is not configured yet');
       if (env.ADMIN_PASSWORD_HASH?.trim()) {
@@ -283,6 +311,9 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
       const parsed = adminSetupSchema.safeParse(await readJson(request));
       if (!parsed.success) {
         return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+      }
+      if (!safeEqual(parsed.data.setupToken, setupToken)) {
+        return failure(403, 'ADMIN_SETUP_TOKEN_INVALID', 'Admin setup token is not valid');
       }
       if (await repository.getAdminPasswordHash()) {
         return failure(409, 'ADMIN_ALREADY_CONFIGURED', 'Admin access is already configured');
@@ -348,12 +379,24 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
         return success(200, await repository.getOverview());
       }
 
+      if (path === '/api/admin/settings' && method === 'GET') {
+        return success(200, await repository.getSiteSettings());
+      }
+
+      if (path === '/api/admin/settings' && method === 'PUT') {
+        const parsed = siteSettingsSchema.safeParse(await readJson(request));
+        if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
+        const saved = await repository.updateSiteSettings(parsed.data);
+        await repository.writeAudit(admin.username, 'settings.update');
+        return success(200, saved);
+      }
+
       if (path === '/api/admin/cars' && method === 'GET') {
         return success(200, await repository.listAdminCars());
       }
 
       if (path === '/api/admin/cars' && method === 'POST') {
-        const parsed = adminCarSchema.safeParse(await readJson(request));
+        const parsed = adminCarSchema.safeParse(await readJson(request, MAX_ADMIN_CAR_BODY_BYTES));
         if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
         const saved = await repository.upsertAdminCar(parsed.data.car, parsed.data.status, parsed.data.isPublished);
         await repository.writeAudit(admin.username, 'car.upsert', 'car', saved.car.id, { status: saved.status, isPublished: saved.isPublished });
@@ -363,7 +406,7 @@ export async function handleApiRequest(request: Request, dependencies: HandlerDe
       const adminCarMatch = path.match(/^\/api\/admin\/cars\/([^/]+)$/);
       if (adminCarMatch && method === 'PUT') {
         const id = decodeURIComponent(adminCarMatch[1]);
-        const parsed = adminCarSchema.safeParse(await readJson(request));
+        const parsed = adminCarSchema.safeParse(await readJson(request, MAX_ADMIN_CAR_BODY_BYTES));
         if (!parsed.success) return failure(400, 'VALIDATION_ERROR', 'Please check the submitted fields', validationErrors(parsed.error));
         if (parsed.data.car.id !== id) return failure(400, 'CAR_ID_MISMATCH', 'Car ID in URL and body must match');
         const saved = await repository.upsertAdminCar(parsed.data.car, parsed.data.status, parsed.data.isPublished);

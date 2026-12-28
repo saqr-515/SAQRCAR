@@ -1,4 +1,5 @@
 import { BookingRequest, Car, ServiceInquiryRequest } from '../types/car';
+import type { SiteSettings } from '../types/site-settings';
 
 const REQUEST_TIMEOUT_MS = 12000;
 
@@ -71,20 +72,10 @@ export function fetchCars(): Promise<Car[]> {
   return apiRequest<Car[]>('/api/cars');
 }
 
-export async function fetchCarsWithSource(): Promise<{ cars: Car[]; source: 'database' | 'fallback' }> {
-  const response = await fetch(`${API_BASE_URL}/api/cars`, {
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json' },
-  });
-  const payload = (await response.json().catch(() => null)) as ApiResponse<Car[]> | null;
-  if (!response.ok || !payload?.success || !Array.isArray(payload.data)) {
-    throw new ApiError(payload?.message || 'Request failed', response.status, payload?.code);
-  }
-  return {
-    cars: payload.data,
-    source: payload.meta?.source === 'database' ? 'database' : 'fallback',
-  };
+export function fetchSiteSettings(): Promise<SiteSettings> {
+  return apiRequest<SiteSettings>('/api/settings');
 }
+
 
 export function createBooking(payload: BookingRequest): Promise<LeadCreatedResponse> {
   return apiRequest<LeadCreatedResponse>('/api/bookings', {

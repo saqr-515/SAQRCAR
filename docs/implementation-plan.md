@@ -1,6 +1,6 @@
 # SAQRCAR Phase 1 + Dashboard — Implementation Plan
 
-Status: implementation branch plan, written before code changes.
+Status: implementation branch plan, written before code changes. Historical record; where it describes a bundled car fallback, current behaviour is database-only cars with loading/empty/error states (see docs/operations.md).
 Base: `main` merge commit `bc6469e42c0fa705300e2a533d754742714bddce`.
 Production before this phase: https://saqrcar.netlify.app/
 
@@ -18,7 +18,7 @@ Production before this phase: https://saqrcar.netlify.app/
 
 Use one Netlify Function routed at `/api/*` on the same Netlify site. This removes the need for separate backend hosting and complex CORS in production. The frontend defaults to same-origin `/api`; `VITE_API_URL` remains an explicit development override.
 
-The old Express/JSON backend remains documented as a local prototype only. It is not the production source of truth after this phase. Shared production logic lives under `server/` and is called by `netlify/functions/api.mts`.
+Shared production logic lives under `server/` and is called by `netlify/functions/api.mts`.
 
 ### Database
 
