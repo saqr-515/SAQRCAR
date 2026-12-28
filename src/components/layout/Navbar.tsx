@@ -52,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-surface border-b border-border shadow-subtle">
+    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip bg-surface border-b border-border shadow-subtle">
 
       {/* Main Navbar Header */}
       <div className="max-w-7xl mx-auto px-2 min-[412px]:px-4 sm:px-6 lg:px-8">
@@ -66,11 +66,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="w-9 h-9 min-[412px]:w-10 min-[412px]:h-10 shrink-0 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-white shadow-sm group-hover:bg-accent transition-colors">
               <Car className="w-5 h-5 text-accent group-hover:text-white transition-colors" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 max-w-[92px] min-[412px]:max-w-[130px] sm:max-w-none">
               <span className="text-sm min-[412px]:text-base sm:text-lg font-bold text-text tracking-tight block leading-tight truncate group-hover:text-accent transition-colors">
                 {t('brandName')}
               </span>
-              <span className="hidden min-[412px]:block text-[9px] sm:text-[10px] text-text-muted font-medium tracking-widest truncate">
+              <span className="hidden min-[480px]:block text-[9px] sm:text-[10px] text-text-muted font-medium tracking-widest truncate">
                 {t('brandSub')}
               </span>
             </div>
@@ -230,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Mobile Theme Toggle */}
             <button
               onClick={toggleTheme}
-              className="max-[359px]:hidden p-1.5 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="max-[479px]:hidden p-1.5 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
               aria-label={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
             >
               {theme === 'light' ? <Moon className="w-4 h-4 text-text-muted" /> : <Sun className="w-4 h-4 text-amber-400" />}
@@ -238,7 +238,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               onClick={() => setIsSearchOpen(!isSearchOpen)}
-              className="max-[359px]:hidden p-1.5 min-[412px]:p-2 rounded-lg bg-bg border border-border text-text focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="max-[479px]:hidden p-1.5 min-[412px]:p-2 rounded-lg bg-bg border border-border text-text focus:outline-none focus:ring-2 focus:ring-accent/30"
               aria-label="Search"
             >
               <Search className="w-4 h-4 text-accent" />
@@ -313,7 +313,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="pt-2 border-t border-border flex gap-2">
             <button
               onClick={toggleTheme}
-              className="min-[360px]:hidden py-2 px-3 bg-bg border border-border rounded-lg text-xs font-semibold text-text flex items-center justify-center"
+              className="min-[480px]:hidden py-2 px-3 bg-bg border border-border rounded-lg text-xs font-semibold text-text flex items-center justify-center"
               aria-label={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
             >
               {theme === 'light' ? <Moon className="w-4 h-4 text-text-muted" /> : <Sun className="w-4 h-4 text-amber-400" />}
