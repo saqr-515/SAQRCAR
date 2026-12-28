@@ -23,11 +23,50 @@ import type {
   Repository,
   ServiceLead,
 } from '../server/types';
-import { carsData } from '../src/data/cars';
+import { cloneSiteSettings, defaultSiteSettings, type SiteSettings } from '../src/types/site-settings';
 import type { Car } from '../src/types/car';
 
+function fixtureCar(index: number): Car {
+  return {
+    id: `car-${index}`,
+    nameAr: `سيارة ${index}`,
+    nameEn: `Car ${index}`,
+    brandAr: 'تويوتا',
+    brandEn: 'Toyota',
+    model: 'كامري',
+    category: 'السيدان',
+    price: 100000 + index,
+    pricePerMonth: 1000,
+    year: 2025,
+    mileage: 0,
+    transmission: 'أوتوماتيك',
+    fuelType: 'هجين',
+    bodyTypeAr: 'سيدان',
+    bodyTypeEn: 'Sedan',
+    engineAr: '2.5 لتر',
+    engineEn: '2.5L',
+    drivetrainAr: 'دفع أمامي',
+    drivetrainEn: 'FWD',
+    locationAr: 'رام الله · الفرع الرئيسي',
+    locationEn: 'Ramallah · Main Branch',
+    conditionTagAr: 'جديد - وكالة',
+    conditionTagEn: 'Brand New',
+    seats: 5,
+    image: 'https://example.com/car.jpg',
+    gallery: [],
+    featuresAr: [],
+    featuresEn: [],
+    specs: [],
+    rating: 5,
+    reviewsCount: 1,
+    descriptionAr: 'وصف',
+    descriptionEn: 'Description',
+  };
+}
+
 class FakeRepository implements Repository {
-  cars: AdminCar[] = carsData.map((car) => ({
+  siteSettings: SiteSettings = cloneSiteSettings(defaultSiteSettings);
+  cars: AdminCar[] = Array.from({ length: 8 }, (_, index) => fixtureCar(index + 1)).map((car) => ({
     car: structuredClone(car),
     status: 'available',
     isPublished: true,
@@ -45,6 +84,11 @@ class FakeRepository implements Repository {
   adminPasswordHash: string | null = null;
 
   async healthCheck() {}
+  async getSiteSettings() { return cloneSiteSettings(this.siteSettings); }
+  async updateSiteSettings(settings: SiteSettings) {
+    this.siteSettings = cloneSiteSettings(settings);
+    return cloneSiteSettings(this.siteSettings);
+  }
   async runAutoMigration() {
     this.autoMigrationCalls += 1;
     if (this.autoMigrationShouldFail) throw new Error('database connection failed with a private detail');
@@ -248,12 +292,15 @@ test('production frontend defaults to same-origin API, not localhost', async () 
   assert.doesNotMatch(source, /localhost:5000/);
 });
 
-test('cars use fallback without database and lead writes fail closed', async () => {
+test('cars have no bundled fallback without database and lead writes fail closed', async () => {
   const carsResponse = await request(null, {}, '/api/cars');
-  assert.equal(carsResponse.status, 200);
+  assert.equal(carsResponse.status, 503);
   const carsPayload = await json(carsResponse);
-  assert.equal(carsPayload.data.length, 8);
-  assert.equal(carsPayload.meta.source, 'fallback');
+  assert.equal(carsPayload.code, 'DATABASE_NOT_CONFIGURED');
+  assert.equal(carsPayload.data, undefined);
+
+  const carResponse = await request(null, {}, '/api/cars/car-1');
+  assert.equal(carResponse.status, 503);
 
   const bookingResponse = await request(null, {}, '/api/bookings', {
     method: 'POST',
@@ -443,20 +490,44 @@ test('one-time admin setup stores only a hash and login works after the flag is 
     ADMIN_USERNAME: 'saqr',
     ADMIN_SESSION_SECRET: 'test-session-secret-with-at-least-32-characters',
   };
-  const setupEnv = { ...baseEnv, SAQRCAR_ADMIN_SETUP: 'true' };
+  const setupToken = 'test-setup-token-123456';
+  const setupEnv = { ...baseEnv, SAQRCAR_ADMIN_SETUP: 'true', SAQRCAR_ADMIN_SETUP_TOKEN: setupToken };
   const password = 'a-new-admin-password-123';
   const headers = { 'content-type': 'application/json', 'x-saqrcar-admin': '1', 'x-forwarded-for': '192.0.2.30' };
 
   const disabledStatus = await request(repository, baseEnv, '/api/admin/setup-status');
   assert.equal((await json(disabledStatus)).data.setupAvailable, false);
   const disabled = await request(repository, baseEnv, '/api/admin/setup', {
-    method: 'POST', headers, body: JSON.stringify({ password, passwordConfirmation: password }),
+    method: 'POST', headers, body: JSON.stringify({ setupToken, password, passwordConfirmation: password }),
   });
   assert.equal(disabled.status, 403);
   assert.equal(repository.adminPasswordHash, null);
 
   const enabledStatus = await request(repository, setupEnv, '/api/admin/setup-status');
   assert.deepEqual((await json(enabledStatus)).data, { adminConfigured: false, setupAvailable: true });
+
+  const noTokenEnv = { ...baseEnv, SAQRCAR_ADMIN_SETUP: 'true' };
+  const noTokenStatus = await request(repository, noTokenEnv, '/api/admin/setup-status');
+  assert.equal((await json(noTokenStatus)).data.setupAvailable, false);
+  const noToken = await request(repository, noTokenEnv, '/api/admin/setup', {
+    method: 'POST', headers, body: JSON.stringify({ setupToken, password, passwordConfirmation: password }),
+  });
+  assert.equal(noToken.status, 503);
+  assert.equal((await json(noToken)).code, 'ADMIN_SETUP_TOKEN_NOT_CONFIGURED');
+  assert.equal(repository.adminPasswordHash, null);
+
+  const wrongToken = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST', headers: { ...headers, 'x-forwarded-for': '192.0.2.33' }, body: JSON.stringify({ setupToken: 'wrong-token', password, passwordConfirmation: password }),
+  });
+  assert.equal(wrongToken.status, 403);
+  assert.equal((await json(wrongToken)).code, 'ADMIN_SETUP_TOKEN_INVALID');
+  assert.equal(repository.adminPasswordHash, null);
+
+  const missingToken = await request(repository, setupEnv, '/api/admin/setup', {
+    method: 'POST', headers: { ...headers, 'x-forwarded-for': '192.0.2.34' }, body: JSON.stringify({ password, passwordConfirmation: password }),
+  });
+  assert.equal(missingToken.status, 400);
+  assert.equal(repository.adminPasswordHash, null);
 
   const csrfBlocked = await request(repository, setupEnv, '/api/admin/setup', {
     method: 'POST',
@@ -466,17 +537,17 @@ test('one-time admin setup stores only a hash and login works after the flag is 
   assert.equal(csrfBlocked.status, 403);
 
   const short = await request(repository, setupEnv, '/api/admin/setup', {
-    method: 'POST', headers, body: JSON.stringify({ password: 'short', passwordConfirmation: 'short' }),
+    method: 'POST', headers, body: JSON.stringify({ setupToken, password: 'short', passwordConfirmation: 'short' }),
   });
   assert.equal(short.status, 400);
   const mismatch = await request(repository, setupEnv, '/api/admin/setup', {
-    method: 'POST', headers, body: JSON.stringify({ password, passwordConfirmation: `${password}-x` }),
+    method: 'POST', headers, body: JSON.stringify({ setupToken, password, passwordConfirmation: `${password}-x` }),
   });
   assert.equal(mismatch.status, 400);
   assert.equal(repository.adminPasswordHash, null);
 
   const created = await request(repository, setupEnv, '/api/admin/setup', {
-    method: 'POST', headers, body: JSON.stringify({ password, passwordConfirmation: password }),
+    method: 'POST', headers, body: JSON.stringify({ setupToken, password, passwordConfirmation: password }),
   });
   assert.equal(created.status, 201);
   const createdPayload = await json(created);
@@ -487,7 +558,7 @@ test('one-time admin setup stores only a hash and login works after the flag is 
   assert.match(created.headers.get('set-cookie') ?? '', /HttpOnly/);
 
   const repeat = await request(repository, setupEnv, '/api/admin/setup', {
-    method: 'POST', headers, body: JSON.stringify({ password: 'another-admin-password-456', passwordConfirmation: 'another-admin-password-456' }),
+    method: 'POST', headers, body: JSON.stringify({ setupToken, password: 'another-admin-password-456', passwordConfirmation: 'another-admin-password-456' }),
   });
   assert.equal(repeat.status, 409);
 
@@ -511,13 +582,14 @@ test('environment admin hash takes priority and setup cannot override it', async
     ADMIN_PASSWORD_HASH: await hashAdminPassword(envPassword),
     ADMIN_SESSION_SECRET: 'test-session-secret-with-at-least-32-characters',
     SAQRCAR_ADMIN_SETUP: 'true',
+    SAQRCAR_ADMIN_SETUP_TOKEN: 'test-setup-token-123456',
   };
   const status = await request(repository, env, '/api/admin/setup-status');
   assert.deepEqual((await json(status)).data, { adminConfigured: true, setupAvailable: false });
   const setup = await request(repository, env, '/api/admin/setup', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-saqrcar-admin': '1', 'x-forwarded-for': '192.0.2.40' },
-    body: JSON.stringify({ password: 'replacement-password-123', passwordConfirmation: 'replacement-password-123' }),
+    body: JSON.stringify({ setupToken: 'test-setup-token-123456', password: 'replacement-password-123', passwordConfirmation: 'replacement-password-123' }),
   });
   assert.equal(setup.status, 409);
 
@@ -662,7 +734,16 @@ test('auto-migration does not re-seed cars when only a non-car table is missing'
 });
 
 test('admin dashboard uses the storefront style and shows a clear active state', async () => {
-  const source = await readFile(new URL('../src/admin/AdminApp.tsx', import.meta.url), 'utf8');
+  const source = (
+    await Promise.all(
+      [
+        '../src/admin/AdminApp.tsx',
+        '../src/admin/labels.ts',
+        '../src/admin/hooks/useAdminData.ts',
+        '../src/admin/components/Brand.tsx',
+      ].map((path) => readFile(new URL(path, import.meta.url), 'utf8')),
+    )
+  ).join('\n');
   assert.match(source, /SAQR للسيارات/);
   assert.match(source, /SAQR AUTOMOTIVE/);
   assert.match(source, /لوحة التحكم مفعّلة/);
@@ -719,4 +800,112 @@ test('configured admin session can load every dashboard section', async () => {
   assert.equal(overviewPayload.data.carsTotal, 8);
   assert.equal(overviewPayload.data.bookingsTotal, 0);
   assert.equal(overviewPayload.data.servicesTotal, 0);
+});
+
+
+test('site settings default publicly and update through the Dashboard API', async () => {
+  const publicDefaults = await request(null, {}, '/api/settings');
+  assert.equal(publicDefaults.status, 200);
+  assert.deepEqual((await json(publicDefaults)).data, defaultSiteSettings);
+
+  const repository = new FakeRepository();
+  const password = 'settings-admin-password-123';
+  const env = {
+    ADMIN_USERNAME: 'saqr-admin',
+    ADMIN_PASSWORD_HASH: await hashAdminPassword(password),
+    ADMIN_SESSION_SECRET: 'test-session-secret-at-least-32-characters',
+  };
+  const updated: SiteSettings = {
+    branches: [{ nameAr: 'غزة · الفرع الرئيسي', nameEn: 'Gaza · Main Branch' }],
+    phoneNumbers: ['+972 599 000 111', '0599000222'],
+    heroStatAr: '+25 سيارة جاهزة للتسليم الفوري',
+    heroStatEn: '+25 Cars Ready for Immediate Delivery',
+  };
+
+  const unauthorized = await request(repository, env, '/api/admin/settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-saqrcar-admin': '1' },
+    body: JSON.stringify(updated),
+  });
+  assert.equal(unauthorized.status, 401);
+  assert.deepEqual(repository.siteSettings, defaultSiteSettings);
+
+  const login = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.60' },
+    body: JSON.stringify({ username: 'saqr-admin', password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  const authHeaders = { cookie, 'x-saqrcar-admin': '1', 'content-type': 'application/json' };
+
+  const invalid = await request(repository, env, '/api/admin/settings', {
+    method: 'PUT',
+    headers: authHeaders,
+    body: JSON.stringify({ ...updated, branches: [] }),
+  });
+  assert.equal(invalid.status, 400);
+
+  const saved = await request(repository, env, '/api/admin/settings', {
+    method: 'PUT',
+    headers: authHeaders,
+    body: JSON.stringify(updated),
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await json(saved)).data, updated);
+
+  const publicUpdated = await request(repository, env, '/api/settings');
+  assert.deepEqual((await json(publicUpdated)).data, updated);
+  assert.ok(repository.audits.includes('settings.update'));
+});
+
+test('admin car image accepts a small uploaded data URL and rejects invalid uploads', async () => {
+  const repository = new FakeRepository();
+  const password = 'image-admin-password-123';
+  const env = {
+    ADMIN_USERNAME: 'saqr-admin',
+    ADMIN_PASSWORD_HASH: await hashAdminPassword(password),
+    ADMIN_SESSION_SECRET: 'test-session-secret-at-least-32-characters',
+  };
+  const login = await request(repository, env, '/api/admin/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.61' },
+    body: JSON.stringify({ username: 'saqr-admin', password }),
+  });
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  const authHeaders = { cookie, 'x-saqrcar-admin': '1', 'content-type': 'application/json' };
+
+  const uploaded = structuredClone(repository.cars[0]);
+  uploaded.car.image = 'data:image/png;base64,iVBORw0KGgo=';
+  const saved = await request(repository, env, '/api/admin/cars/car-1', {
+    method: 'PUT',
+    headers: authHeaders,
+    body: JSON.stringify({ car: uploaded.car, status: 'available', isPublished: true }),
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(repository.cars[0].car.image, uploaded.car.image);
+
+  const publicCars = await request(repository, env, '/api/cars');
+  assert.equal((await json(publicCars)).data[0].image, uploaded.car.image);
+
+  const gif = structuredClone(repository.cars[0]);
+  gif.car.image = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  const rejectedGif = await request(repository, env, '/api/admin/cars/car-1', {
+    method: 'PUT',
+    headers: authHeaders,
+    body: JSON.stringify({ car: gif.car, status: 'available', isPublished: true }),
+  });
+  assert.equal(rejectedGif.status, 400);
+
+  const oversized = structuredClone(repository.cars[0]);
+  oversized.car.image = `data:image/jpeg;base64,${'A'.repeat(Math.ceil((2 * 1024 * 1024 + 3) / 3) * 4)}`;
+  const rejectedOversized = await request(repository, env, '/api/admin/cars/car-1', {
+    method: 'PUT',
+    headers: authHeaders,
+    body: JSON.stringify({ car: oversized.car, status: 'available', isPublished: true }),
+  });
+  assert.equal(rejectedOversized.status, 400);
+  assert.equal(repository.cars[0].car.image, uploaded.car.image);
 });

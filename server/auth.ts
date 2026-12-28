@@ -52,9 +52,11 @@ export async function verifyAdminPassword(password: string, encoded: string): Pr
 }
 
 export function safeEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
+  // Hash both sides first so the comparison is constant-time and does not
+  // leak the expected value's length through an early length check.
+  const left = createHash('sha256').update(a).digest();
+  const right = createHash('sha256').update(b).digest();
+  return timingSafeEqual(left, right);
 }
 
 export function createSessionToken(secret: string): { token: string; tokenHash: string } {

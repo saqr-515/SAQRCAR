@@ -1,5 +1,7 @@
 import type { Car } from '../types/car';
 
+export type { SiteBranch, SiteSettings } from '../types/site-settings';
+
 export type CarStatus = 'available' | 'reserved' | 'sold' | 'archived';
 export type LeadStatus = 'new' | 'contacted' | 'confirmed' | 'completed' | 'cancelled';
 

@@ -9,7 +9,7 @@ interface HeroSectionProps {
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({ onExploreClick, onOffersClick }) => {
-  const { t, lang } = useApp();
+  const { t, lang, settings } = useApp();
 
   return (
     <section className="relative bg-slate-900 text-white overflow-hidden py-20 lg:py-28">
@@ -66,7 +66,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onExploreClick, onOffe
         <div className="mt-12 flex flex-wrap items-center gap-6 text-xs text-slate-300 border-t border-white/15 pt-6">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>{t('heroStat1')}</span>
+            <span>{lang === 'ar' ? settings.heroStatAr : settings.heroStatEn}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-blue-400"></span>

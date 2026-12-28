@@ -1,6 +1,8 @@
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 import type { Car } from '../src/types/car';
+import { cloneSiteSettings, defaultSiteSettings, type SiteSettings } from '../src/types/site-settings';
 import { runAutoMigrationWithClient, type AutoMigrationResult } from './migration';
+import { siteSettingsSchema } from './validation';
 import type {
   AdminCar,
   AdminNotification,
@@ -17,6 +19,7 @@ import type {
 
 let pool: Pool | undefined;
 let poolConnectionString: string | undefined;
+let siteSettingsTableReadyFor: string | undefined;
 
 export function databaseConnectionString(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.DATABASE_URL?.trim() || env.NETLIFY_DB_URL?.trim() || undefined;
@@ -121,15 +124,63 @@ function mapNotification(row: QueryResultRow): AdminNotification {
   };
 }
 
+function parseSiteSettings(payload: unknown): SiteSettings {
+  const parsed = siteSettingsSchema.safeParse(payload);
+  return parsed.success ? parsed.data : cloneSiteSettings(defaultSiteSettings);
+}
+
 export class PostgresRepository implements Repository {
   private readonly db: Pool;
+  private readonly connectionString: string;
 
   constructor(connectionString: string) {
     this.db = getPool(connectionString);
+    this.connectionString = connectionString;
   }
 
   async healthCheck(): Promise<void> {
     await this.db.query('select 1');
+  }
+
+  private async ensureSiteSettingsTable(): Promise<void> {
+    if (siteSettingsTableReadyFor === this.connectionString) return;
+    await this.db.query(
+      `create table if not exists site_settings (
+         id smallint primary key check (id = 1),
+         payload jsonb not null,
+         created_at timestamptz not null default now(),
+         updated_at timestamptz not null default now()
+       )`,
+    );
+    siteSettingsTableReadyFor = this.connectionString;
+  }
+
+  async getSiteSettings(): Promise<SiteSettings> {
+    await this.ensureSiteSettingsTable();
+    const seeded = await this.db.query(
+      `insert into site_settings (id, payload)
+       values (1, $1::jsonb)
+       on conflict (id) do nothing
+       returning payload`,
+      [JSON.stringify(defaultSiteSettings)],
+    );
+    if (seeded.rows[0]?.payload) return parseSiteSettings(seeded.rows[0].payload);
+    const result = await this.db.query(`select payload from site_settings where id = 1`);
+    return result.rows[0]?.payload
+      ? parseSiteSettings(result.rows[0].payload)
+      : cloneSiteSettings(defaultSiteSettings);
+  }
+
+  async updateSiteSettings(settings: SiteSettings): Promise<SiteSettings> {
+    await this.ensureSiteSettingsTable();
+    const result = await this.db.query(
+      `insert into site_settings (id, payload)
+       values (1, $1::jsonb)
+       on conflict (id) do update set payload = excluded.payload, updated_at = now()
+       returning payload`,
+      [JSON.stringify(settings)],
+    );
+    return parseSiteSettings(result.rows[0].payload);
   }
 
   async runAutoMigration(migrationSql: string): Promise<AutoMigrationResult> {

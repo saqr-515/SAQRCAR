@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
@@ -10,7 +10,7 @@ interface ServiceModalProps {
 }
 
 export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose }) => {
-  const { t, lang } = useApp();
+  const { t, lang, settings } = useApp();
   const dialogRef = useModalAccessibility(Boolean(actionType), onClose);
 
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -24,6 +24,13 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [reference, setReference] = useState('');
+
+  // Keep the selected branch valid when Dashboard settings load or change.
+  useEffect(() => {
+    if (settings.branches.length > 0 && !settings.branches.some((branch) => branch.nameAr === formData.location)) {
+      setFormData((current) => ({ ...current, location: settings.branches[0].nameAr }));
+    }
+  }, [settings.branches, formData.location]);
 
   if (!actionType) return null;
 
@@ -141,9 +148,11 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({ actionType, onClose 
                   onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                   className="w-full bg-bg border border-border text-text px-3 py-2 rounded focus:outline-none focus:border-accent"
                 >
-                  <option value="رام الله · الفرع الرئيسي">رام الله · الفرع الرئيسي (Ramallah)</option>
-                  <option value="غزة · فرع الجلاء">غزة · فرع الجلاء (Gaza)</option>
-                  <option value="نابلس · فرع رفيديا">نابلس · فرع رفيديا (Nablus)</option>
+                  {settings.branches.map((branch) => (
+                    <option key={`${branch.nameAr}-${branch.nameEn}`} value={branch.nameAr}>
+                      {branch.nameAr} ({branch.nameEn})
+                    </option>
+                  ))}
                 </select>
               </div>
 

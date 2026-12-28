@@ -1,4 +1,5 @@
 import { apiRequest } from '../services/api';
+import type { SiteSettings } from '../types/site-settings';
 import type { AdminCar, AdminNotification, BookingLead, LeadStatus, OverviewStats, ServiceLead } from './types';
 
 const adminHeaders = { 'x-saqrcar-admin': '1' };
@@ -6,11 +7,11 @@ const adminHeaders = { 'x-saqrcar-admin': '1' };
 export const adminApi = {
   me: () => apiRequest<{ username: string }>('/api/admin/me'),
   setupStatus: () => apiRequest<{ adminConfigured: boolean; setupAvailable: boolean }>('/api/admin/setup-status'),
-  setup: (password: string, passwordConfirmation: string) =>
+  setup: (setupToken: string, password: string, passwordConfirmation: string) =>
     apiRequest<{ username: string; adminConfigured: boolean }>('/api/admin/setup', {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ password, passwordConfirmation }),
+      body: JSON.stringify({ setupToken, password, passwordConfirmation }),
     }),
   login: (username: string, password: string) =>
     apiRequest<{ username: string }>('/api/admin/login', {
@@ -24,6 +25,13 @@ export const adminApi = {
       body: JSON.stringify({}),
     }),
   overview: () => apiRequest<OverviewStats>('/api/admin/overview'),
+  settings: () => apiRequest<SiteSettings>('/api/admin/settings'),
+  saveSettings: (settings: SiteSettings) =>
+    apiRequest<SiteSettings>('/api/admin/settings', {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify(settings),
+    }),
   cars: () => apiRequest<AdminCar[]>('/api/admin/cars'),
   saveCar: (item: AdminCar, isNew: boolean) =>
     apiRequest<AdminCar>(isNew ? '/api/admin/cars' : `/api/admin/cars/${encodeURIComponent(item.car.id)}`, {

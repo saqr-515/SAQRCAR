@@ -62,6 +62,7 @@ export const adminLoginSchema = z
 
 export const adminSetupSchema = z
   .object({
+    setupToken: z.string().min(1).max(512),
     password: z.string().min(12).max(512),
     passwordConfirmation: z.string().min(12).max(512),
   })
@@ -78,6 +79,25 @@ export const leadUpdateSchema = z
   .object({
     status: leadStatusSchema,
     adminNotes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .strict();
+
+export const siteSettingsSchema = z
+  .object({
+    branches: z
+      .array(
+        z
+          .object({
+            nameAr: z.string().trim().min(1).max(160),
+            nameEn: z.string().trim().min(1).max(160),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+    phoneNumbers: z.array(phoneSchema).min(1).max(10),
+    heroStatAr: z.string().trim().min(1).max(160),
+    heroStatEn: z.string().trim().min(1).max(160),
   })
   .strict();
 
@@ -108,6 +128,25 @@ const urlSchema = z.string().trim().max(2048).refine((value) => {
   }
 }, 'Image must be an http(s) URL or a site path');
 
+export const MAX_CAR_IMAGE_BYTES = 2 * 1024 * 1024;
+const DATA_IMAGE_PATTERN = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+
+// The main car image may be an http(s) URL, a site path, or an uploaded
+// JPEG/PNG/WebP file stored as a data URL (at most 2 MB decoded).
+const imageSchema = z
+  .string()
+  .trim()
+  .max(Math.ceil(MAX_CAR_IMAGE_BYTES / 3) * 4 + 64)
+  .refine((value) => {
+    const match = DATA_IMAGE_PATTERN.exec(value);
+    if (!match) return urlSchema.safeParse(value).success;
+    const base64 = match[2];
+    if (base64.length % 4 !== 0) return false;
+    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+    const decodedBytes = (base64.length / 4) * 3 - padding;
+    return decodedBytes > 0 && decodedBytes <= MAX_CAR_IMAGE_BYTES;
+  }, 'Image must be an http(s) URL, a site path, or an uploaded JPEG, PNG, or WebP file up to 2 MB');
+
 export const carSchema = z
   .object({
     id: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/, 'Car ID must use letters, numbers, hyphens, or underscores'),
@@ -134,7 +173,7 @@ export const carSchema = z
     conditionTagAr: z.string().trim().max(120),
     conditionTagEn: z.string().trim().max(120),
     seats: z.number().int().min(1).max(30),
-    image: urlSchema,
+    image: imageSchema,
     gallery: z.array(urlSchema).max(30),
     featuresAr: z.array(z.string().trim().max(300)).max(60),
     featuresEn: z.array(z.string().trim().max(300)).max(60),

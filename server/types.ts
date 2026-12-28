@@ -1,4 +1,7 @@
 import type { Car } from '../src/types/car';
+import type { SiteSettings } from '../src/types/site-settings';
+
+export type { SiteSettings };
 import type { AutoMigrationResult } from './migration';
 
 export type CarStatus = 'available' | 'reserved' | 'sold' | 'archived';
@@ -100,6 +103,8 @@ export interface CreateServiceInput {
 export interface Repository {
   healthCheck(): Promise<void>;
   runAutoMigration(migrationSql: string): Promise<AutoMigrationResult>;
+  getSiteSettings(): Promise<SiteSettings>;
+  updateSiteSettings(settings: SiteSettings): Promise<SiteSettings>;
   listPublicCars(): Promise<Car[]>;
   getPublicCar(id: string): Promise<Car | null>;
   createBooking(input: CreateBookingInput, reference: string): Promise<{ lead: BookingLead; notification: AdminNotification }>;

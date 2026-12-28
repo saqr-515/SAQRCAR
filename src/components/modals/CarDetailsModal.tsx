@@ -21,7 +21,7 @@ export const CarDetailsModal: React.FC<CarDetailsModalProps> = ({ car, onClose, 
 
   if (!car) return null;
 
-  const images = car.gallery && car.gallery.length > 0 ? car.gallery : [car.image];
+  const images = [car.image, ...(car.gallery ?? []).filter((image) => image && image !== car.image)].filter(Boolean);
   const activeImage = images[activeImageIndex] || car.image;
 
   const formattedPrice = car.price.toLocaleString('en-US');

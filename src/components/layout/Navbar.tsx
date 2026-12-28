@@ -15,7 +15,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   searchQuery = '',
   onSearchChange
 }) => {
-  const { lang, theme, toggleLanguage, toggleTheme, t } = useApp();
+  const { lang, theme, toggleLanguage, toggleTheme, t, settings } = useApp();
+  const primaryPhone = settings.phoneNumbers[0] ?? '';
+  const primaryPhoneHref = `tel:${primaryPhone.replace(/[^+0-9]/g, '')}`;
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -53,22 +55,22 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="sticky top-0 z-40 bg-surface border-b border-border shadow-subtle">
 
       {/* Main Navbar Header */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="relative flex items-center justify-between h-20 gap-4 sm:gap-6">
+      <div className="max-w-7xl mx-auto px-2 min-[412px]:px-4 sm:px-6 lg:px-8">
+        <div className="relative flex items-center justify-between h-20 gap-2 min-[412px]:gap-4 sm:gap-6">
 
           {/* 1. Brand Logo & Crest */}
           <div
-            className="flex items-center gap-2.5 sm:gap-3 cursor-pointer shrink-0 group"
+            className={`flex items-center gap-2 min-[412px]:gap-2.5 sm:gap-3 cursor-pointer min-w-0 group ${isSearchOpen ? 'max-lg:hidden' : ''}`}
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           >
-            <div className="w-10 h-10 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-white shadow-sm group-hover:bg-accent transition-colors">
+            <div className="w-9 h-9 min-[412px]:w-10 min-[412px]:h-10 shrink-0 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-white shadow-sm group-hover:bg-accent transition-colors">
               <Car className="w-5 h-5 text-accent group-hover:text-white transition-colors" />
             </div>
-            <div>
-              <span className="text-base sm:text-lg font-bold text-text tracking-tight block leading-tight group-hover:text-accent transition-colors">
+            <div className="min-w-0">
+              <span className="text-sm min-[412px]:text-base sm:text-lg font-bold text-text tracking-tight block leading-tight truncate group-hover:text-accent transition-colors">
                 {t('brandName')}
               </span>
-              <span className="text-[9px] sm:text-[10px] text-text-muted font-medium tracking-widest block">
+              <span className="hidden min-[412px]:block text-[9px] sm:text-[10px] text-text-muted font-medium tracking-widest truncate">
                 {t('brandSub')}
               </span>
             </div>
@@ -120,7 +122,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Expanded Inline Search Overlay */}
           {isSearchOpen && (
-            <div className="flex-1 max-w-2xl mx-2 sm:mx-4 animate-in fade-in duration-150">
+            <div className="flex-1 min-w-0 max-w-2xl mx-1 min-[412px]:mx-2 sm:mx-4 animate-in fade-in duration-150">
               <div className="relative flex items-center">
                 <Search className="w-4 h-4 text-accent absolute ltr:left-3.5 rtl:right-3.5 pointer-events-none" />
                 <input
@@ -129,7 +131,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   value={searchQuery}
                   onChange={handleSearchInput}
                   placeholder={t('navSearchPlaceholder')}
-                  className="w-full bg-bg border border-accent text-text placeholder-text-muted text-xs ltr:pl-10 ltr:pr-24 rtl:pr-10 rtl:pl-24 py-2.5 rounded-lg focus:outline-none ring-2 ring-accent/20"
+                  className="w-full bg-bg border border-accent text-text placeholder-text-muted text-xs ltr:pl-10 ltr:pr-20 rtl:pr-10 rtl:pl-20 min-[412px]:ltr:pr-24 min-[412px]:rtl:pl-24 py-2.5 rounded-lg focus:outline-none ring-2 ring-accent/20"
                 />
                 <button
                   onClick={() => setIsSearchOpen(false)}
@@ -196,7 +198,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Call Button */}
             <a
-              href="tel:+972595059323"
+              href={primaryPhoneHref}
               className="p-2.5 rounded-lg bg-bg hover:bg-slate-200/40 active:bg-slate-200/70 dark:hover:bg-slate-800/80 border border-border hover:border-slate-300 dark:hover:border-slate-700 text-text transition-colors focus:outline-none focus:ring-2 focus:ring-accent/30"
               title="Call Us"
             >
@@ -215,12 +217,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Mobile Actions & Toggles */}
-          <div className="lg:hidden flex items-center gap-1.5">
+          <div className="lg:hidden flex items-center gap-1 min-[412px]:gap-1.5 shrink-0">
 
             {/* Mobile Language Toggle */}
             <button
               onClick={toggleLanguage}
-              className="px-2.5 py-1.5 rounded-lg bg-bg text-text border border-border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="px-2 py-1.5 min-[412px]:px-2.5 rounded-lg bg-bg text-text border border-border text-xs font-bold whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-accent/30"
             >
               {lang === 'ar' ? 'EN' : 'عربي'}
             </button>
@@ -228,14 +230,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Mobile Theme Toggle */}
             <button
               onClick={toggleTheme}
-              className="p-1.5 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="max-[359px]:hidden p-1.5 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
+              aria-label={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
             >
               {theme === 'light' ? <Moon className="w-4 h-4 text-text-muted" /> : <Sun className="w-4 h-4 text-amber-400" />}
             </button>
 
             <button
               onClick={() => setIsSearchOpen(!isSearchOpen)}
-              className="p-2 rounded-lg bg-bg border border-border text-text focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="max-[359px]:hidden p-1.5 min-[412px]:p-2 rounded-lg bg-bg border border-border text-text focus:outline-none focus:ring-2 focus:ring-accent/30"
               aria-label="Search"
             >
               <Search className="w-4 h-4 text-accent" />
@@ -243,14 +246,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               onClick={onOpenAuth}
-              className="px-2.5 py-1.5 bg-accent text-white font-bold text-xs rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="px-2 py-1.5 min-[412px]:px-2.5 bg-accent text-white font-bold text-[11px] min-[412px]:text-xs whitespace-nowrap rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent/30"
             >
               {t('navMyAccount')}
             </button>
 
             <button
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="p-2 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="p-1.5 min-[412px]:p-2 rounded-lg bg-bg text-text border border-border focus:outline-none focus:ring-2 focus:ring-accent/30"
               aria-label="Menu"
             >
               {isMenuOpen ? <X className="w-5 h-5 text-accent" /> : <Menu className="w-5 h-5" />}
@@ -308,6 +311,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           <div className="pt-2 border-t border-border flex gap-2">
+            <button
+              onClick={toggleTheme}
+              className="min-[360px]:hidden py-2 px-3 bg-bg border border-border rounded-lg text-xs font-semibold text-text flex items-center justify-center"
+              aria-label={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4 text-text-muted" /> : <Sun className="w-4 h-4 text-amber-400" />}
+            </button>
             <button
               onClick={() => { setIsMenuOpen(false); onOpenService('showroom'); }}
               className="flex-1 py-2 bg-bg border border-border rounded-lg text-xs font-semibold text-text flex items-center justify-center gap-1.5"
